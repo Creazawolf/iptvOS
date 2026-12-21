@@ -19,7 +19,8 @@ const DEFAULT_SETTINGS = {
   language: 'en' // 'en' | 'sv': fallback for requests without a known language, and content defaults
 };
 
-const emptyCuration = () => ({ order: [], visible: [], known: [] });
+// kids: { <category id>: true|false } – only what you have changed yourself, the rest is guessed from the name.
+const emptyCuration = () => ({ order: [], visible: [], known: [], kids: {} });
 
 export class Store {
   constructor(dir) {
@@ -28,12 +29,15 @@ export class Store {
     this.progressFile = join(dir, 'progress.json');
     // Runtime state that should survive a restart: provider pauses and latest fetch attempts.
     this.runtimeFile = join(dir, 'runtime.json');
+    // Finished films and series: { 'vod:<id>' | 'series:<id>': [last finished, times] }.
+    this.watchedFile = join(dir, 'watched.json');
     this.listeners = new Set();
     this.saveTimer = null;
     this.progressTimer = null;
     this.data = this.load();
     if (this.migrated) this.save();
     this.progress = this.loadProgress();
+    this.watched = this.loadWatched();
     this.runtime = this.loadRuntime();
   }
 
@@ -84,7 +88,7 @@ export class Store {
 
   // Restore from a backup (see /api/admin/restore). rev keeps going up so that the TV
   // sees the change.
-  replace(data, progress) {
+  replace(data, progress, watched) {
     const rev = this.data.rev;
     data = JSON.parse(JSON.stringify(data));
     // A backup from before the language setting comes from a Swedish hub.
@@ -99,6 +103,10 @@ export class Store {
       this.progress = JSON.parse(JSON.stringify(progress));
       this.saveProgress();
     }
+    if (watched && typeof watched === 'object') {
+      this.watched = JSON.parse(JSON.stringify(watched));
+      this.saveWatched();
+    }
     this.changed('playlists');
   }
 
@@ -109,6 +117,33 @@ export class Store {
     } catch {
       return {};
     }
+  }
+
+  loadWatched() {
+    try {
+      return JSON.parse(readFileSync(this.watchedFile, 'utf8')) || {};
+    } catch {
+      return {};
+    }
+  }
+
+  // Called when a film or an episode (kind 'series', the series' id) has been watched to the end.
+  setWatched(kind, id) {
+    const key = kind + ':' + id;
+    const old = this.watched[key];
+    this.watched[key] = [Date.now(), (old ? old[1] : 0) + 1];
+    const keys = Object.keys(this.watched);
+    if (keys.length > 3000) {
+      keys.sort((a, b) => this.watched[a][0] - this.watched[b][0]);
+      for (const k of keys.slice(0, keys.length - 2500)) delete this.watched[k];
+    }
+    this.saveWatched();
+  }
+
+  saveWatched() {
+    this.watchedSaving = (this.watchedSaving || Promise.resolve()).then(() =>
+      writeAtomic(this.watchedFile, JSON.stringify(this.watched)).catch((e) => warn('could not save watched.json', e.message)));
+    return this.watchedSaving;
   }
 
   get settings() { return this.data.settings; }
@@ -184,6 +219,7 @@ export class Store {
     if (this.saveTimer) await this.save();
     else if (this.saving) await this.saving;
     if (this.progressTimer) await this.saveProgress();
+    if (this.watchedSaving) await this.watchedSaving;
     if (this.runtimeSaving) await this.runtimeSaving;
   }
 
@@ -222,6 +258,7 @@ export class Store {
       c.order = c.order.filter((x) => !x.startsWith(prefix));
       c.visible = c.visible.filter((x) => !x.startsWith(prefix));
       c.known = c.known.filter((x) => !x.startsWith(prefix));
+      for (const x of Object.keys(c.kids)) if (x.startsWith(prefix)) delete c.kids[x];
     }
     this.changed('playlists');
     return true;
@@ -244,7 +281,10 @@ function normalize(d) {
   if (!isLang(d.settings.language)) d.settings.language = DEFAULT_SETTINGS.language;
   d.playlists = Array.isArray(d.playlists) ? d.playlists.filter((p) => p && typeof p.id === 'string') : [];
   d.curation = d.curation || {};
-  for (const k of KINDS) d.curation[k] = Object.assign(emptyCuration(), d.curation[k] || {});
+  for (const k of KINDS) {
+    d.curation[k] = Object.assign(emptyCuration(), d.curation[k] || {});
+    if (!d.curation[k].kids || typeof d.curation[k].kids !== 'object') d.curation[k].kids = {};
+  }
   d.favorites = Array.isArray(d.favorites) ? d.favorites : [];
   d.mediaFavorites = d.mediaFavorites || {};
   for (const k of ['vod', 'series']) d.mediaFavorites[k] = Array.isArray(d.mediaFavorites[k]) ? d.mediaFavorites[k] : [];

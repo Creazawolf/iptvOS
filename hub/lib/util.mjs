@@ -4,7 +4,7 @@ import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { localeOf, LocalError, msg } from './i18n.mjs';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -58,9 +58,15 @@ export function stripPrefix(name) {
     .trim();
 }
 
+// Films and series often carry a quality/source code too: "4K-SC - ", "D+ - ", "EN-TOP - ". Only short
+// upper-case codes that contain a digit, plus or hyphen ("300 - Rise of an Empire" and
+// "SPIDER-MAN - …" are left alone).
+const MEDIA_CODE = /^\s*(?=[A-Z0-9+-]*[A-Z])(?=[A-Z0-9+-]*[0-9+-])[A-Z0-9+]{2,4}(?:-[A-Z0-9+]{2,4})?\s+-\s+/;
+
 // Title and year from e.g. "EN - The Movie (2023)".
 export function splitTitle(raw, yearHint) {
   let title = stripPrefix(raw);
+  title = title.replace(MEDIA_CODE, '').trim() || title;
   let year = Number(yearHint) || null;
   const m = /\s*[([](\d{4})[)\]]\s*$/.exec(title);
   if (m) {
@@ -69,6 +75,24 @@ export function splitTitle(raw, yearHint) {
   }
   return { title: title || String(raw || '').trim(), year: year && year > 1900 && year < 2100 ? year : null };
 }
+
+// The title used to recognise the same film in several categories and to look it up: without codes in front and
+// tags at the end ("(SE)", "[4K]", "(2023)"). Never shown.
+export function matchTitle(title) {
+  let t = String(title || '').replace(MEDIA_CODE, '');
+  for (let i = 0; i < 4; i++) {
+    const m = /\s*[([]([^()[\]]{1,16})[)\]]\s*$/.exec(t);
+    // "(Vol. 2)", "(Part One)" and "(2)" are part of the title.
+    if (!m || !m.index || /^\d{1,3}$|\b(part|vol|volume|chapter|del|kapitel)\b/i.test(m[1])) break;
+    t = t.slice(0, m.index);
+  }
+  return norm(t) || norm(title);
+}
+
+// Does the category look like it is for children? A guess from the name in the usual languages – it can be
+// changed per category (web admin, or hold OK on the TV).
+const KIDS_NAME = /(?<!\p{L})(kids?|barn(?!\s+find)\p{L}*|børn\p{L}*|child(?:ren)?|junior|family(?!\s+guy)|familj\p{L}*|familie\p{L}*|cartoons?|tecknat|nickelodeon|nick\s+jr|disney\s+jr|cbeebies|toddlers?|kinder\p{L}*|enfants?|jeunesse|niños|infantil\p{L}*|bambini|dzieci\p{L}*|bajki|lapset|lasten|çocuk\p{L}*)(?!\p{L})/iu;
+export const isKidsName = (name) => KIDS_NAME.test(String(name || ''));
 
 export function num(v) {
   const n = Number(v);

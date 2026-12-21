@@ -1,11 +1,16 @@
 /*
- * Movies and Series — like the TV app on Apple TV: a large background image with the title of what has
- * focus, and shelves (Continue watching, Recently added, one per visible category) that load as
- * they approach the screen. The detail page shows the plot, the cast and – for series –
+ * Movies, Series and Kids — like the TV app on Apple TV: a large background image with the title of what has
+ * focus, and shelves that load as they approach the screen. First favourites and Continue watching, then (with a
+ * hub that has the media library) popular, genres, recently added, highly rated …, and last one shelf per visible
+ * category, exactly as the provider has them. Kids has the films and series from the children's categories;
+ * Movies and Series have the rest. The detail page shows the plot, the cast, more like it and – for series –
  * seasons and episodes.
  *
  *   IPTV.media.openDetail(kind, item, opts)   kind: 'vod' | 'series'
  *   IPTV.media.resume(progress, opts)          continue watching (from the home screen or the shelf)
+ *   IPTV.media.surprise(section, query)        something at random (hub)
+ *   IPTV.media.posterHtml(item, kind, i) · posterMenu(item, kind, extra) · toggleFavorite(kind, item) · genreName(id)
+ * The grid with everything in a category or genre is in library.js.
  */
 (function (global) {
   'use strict';
@@ -19,6 +24,7 @@
   const SHELF_TOP = 600;     // position of the first shelf while the hero is visible
   const SHELF_FOCUS_Y = 168; // the focused shelf ends up here once you have scrolled down
   const INFO_DWELL = 650;
+  const HOME_TTL = 5 * 60 * 1000; // how long the library's shelves are used before they are fetched again
 
   // --- Shared: info cache ----------------------------------------------------------------
 
@@ -37,17 +43,43 @@
     return p;
   }
 
+  const ratingText = (r) => (Math.round(r * 10) / 10).toLocaleString(I18n.locale);
+
   function metaLine(it, extra) {
     const parts = [];
     if (it.year) parts.push(String(it.year));
-    if (it.rating) parts.push('<span class="md-star">' + u.icon('star-fill') + '</span>' + (Math.round(it.rating * 10) / 10));
+    if (it.rating) parts.push('<span class="md-star">' + u.icon('star-fill') + '</span>' + ratingText(it.rating));
     if (it.duration) parts.push(u.duration(it.duration));
     if (extra) parts.push(extra);
     if (it.genre) parts.push(esc(String(it.genre).split(/\s*[,/]\s*/).slice(0, 2).join(', ')));
     return parts.join('<span class="md-dot">·</span>');
   }
 
+  const kindOf = (it, fallback) => (it && (it.kind === 'vod' || it.kind === 'series') ? it.kind : fallback);
+  const favKindOf = (kind) => (kind === 'series' ? 'series' : 'vod');
+
+  // Genres by TMDB's number. Unknown ones are left out.
+  const GENRES = {
+    28: [6, tr('media.genre.action')], 12: [28, tr('media.genre.adventure')], 16: [196, tr('media.genre.animation')],
+    35: [44, tr('media.genre.comedy')], 80: [262, tr('media.genre.crime')], 99: [158, tr('media.genre.documentary')],
+    18: [222, tr('media.genre.drama')], 10751: [330, tr('media.genre.family')], 14: [276, tr('media.genre.fantasy')],
+    36: [34, tr('media.genre.history')], 27: [352, tr('media.genre.horror')], 10402: [308, tr('media.genre.music')],
+    9648: [240, tr('media.genre.mystery')], 10749: [342, tr('media.genre.romance')], 878: [188, tr('media.genre.scifi')],
+    53: [212, tr('media.genre.thriller')], 10752: [80, tr('media.genre.war')], 37: [22, tr('media.genre.western')],
+    10764: [172, tr('media.genre.reality')], 10766: [318, tr('media.genre.soap')], 10767: [52, tr('media.genre.talk')]
+  };
+  // No tile under Kids: everything there is family, and nobody looks for horror, crime, war or talk shows there.
+  const NOT_KIDS = [10751, 27, 53, 80, 10752, 10766, 10767];
+
+  const genreName = (id) => (GENRES[id] ? GENRES[id][1] : '');
+
+  const nf = new Intl.NumberFormat(I18n.locale);
+
+  // Year and rating under the focused poster.
+  const facts = (it) => [it.year, it.rating ? '★ ' + ratingText(it.rating) : ''].filter(Boolean).join(' · ');
+
   function posterHtml(it, kind, i) {
+    kind = kindOf(it, kind);
     const img = it.poster ? '<img src="' + esc(src().img(it.poster, 320)) + '" data-orig="' + esc(it.poster) + '" alt="" loading="lazy" decoding="async" data-hide-broken>' : '';
     const fav = IPTV.isMediaFavorite && IPTV.isMediaFavorite(kind === 'vod' ? 'vod' : 'series', it.id);
     return '<button class="poster' + (fav ? ' is-fav' : '') + '" data-focusable data-i="' + i + '" data-id="' + esc(it.id) + '">' +
@@ -57,8 +89,57 @@
         '<i class="poster-star">★</i>' +
         '<i class="shine"></i>' +
       '</div>' +
-      '<span class="poster-label">' + esc(it.title) + '</span>' +
+      '<span class="poster-label"><b>' + esc(it.title) + '</b><small>' + esc(facts(it)) + '</small></span>' +
     '</button>';
+  }
+
+  // The last thing on a shelf that has more than it shows.
+  const allTile = (total) =>
+    '<button class="poster md-all" data-focusable data-act="all">' +
+      '<div class="lift-shadow"></div>' +
+      '<div class="poster-face">' + u.icon('grid') + '<b>' + tr('media.showAll') + '</b>' + (total ? '<small>' + nf.format(total) + '</small>' : '') + '</div>' +
+    '</button>';
+
+  // Genre, "All movies", "Surprise me".
+  const linkTile = (t, i) =>
+    '<button class="card md-link' + (t.hue == null ? ' is-plain' : '') + '" data-focusable data-i="' + i + '"' + (t.hue == null ? '' : ' style="--h:' + t.hue + '"') + '>' +
+      '<div class="lift-shadow"></div>' +
+      '<div class="card-face">' + (t.icon ? u.icon(t.icon) : '') + '<b>' + esc(t.title) + '</b>' + (t.count ? '<small>' + nf.format(t.count) + '</small>' : '') + '</div>' +
+    '</button>';
+
+  const collectionCard = (c, i) => {
+    const pic = c.backdrop || c.poster;
+    return '<button class="card md-card md-coll" data-focusable data-i="' + i + '">' +
+      '<div class="lift-shadow"></div>' +
+      '<div class="card-face">' +
+        '<span class="poster-fallback">' + esc(c.name) + '</span>' +
+        (pic ? '<img src="' + esc(src().img(pic, 480)) + '" data-orig="' + esc(pic) + '" alt="" loading="lazy" decoding="async" data-hide-broken>' : '') +
+        '<i class="shine"></i>' +
+      '</div>' +
+      '<span class="card-label"><b>' + esc(c.name) + '</b><small>' + tr('media.movieCount', { n: c.count }) + '</small></span>' +
+    '</button>';
+  };
+
+  function toggleFavorite(kind, it) {
+    if (!it) return;
+    const k = favKindOf(kindOf(it, kind));
+    const was = IPTV.isMediaFavorite(k, it.id);
+    IPTV.toggleMediaFavorite(k, it);
+    UI.toast(was ? tr('media.favRemoved', { name: it.title }) : tr('media.favAdded', { name: it.title }));
+  }
+
+  // Hold OK on a poster (shelves and the grid). extra: more choices.
+  function posterMenu(it, kind, extra) {
+    const k = kindOf(it, kind);
+    const fav = IPTV.isMediaFavorite(favKindOf(k), it.id);
+    UI.menu({
+      title: it.title,
+      subtitle: it.year ? String(it.year) : '',
+      items: [
+        { label: tr('media.showDetails'), action: () => detail.open(k, it) },
+        { label: fav ? tr('media.removeFavourite') : tr('media.addFavourite'), action: () => toggleFavorite(k, it) }
+      ].concat(extra || [])
+    });
   }
 
   function progressCard(p, i) {
@@ -83,8 +164,12 @@
 
   // --- Browsing (one per tab) ---------------------------------------------------------------
 
-  function browser(kind) {
-    const tabName = kind === 'vod' ? 'movies' : 'series';
+  // section: 'movies' (kinds vod) | 'series' | 'kids' (both, only from children's categories)
+  function browser(section) {
+    const tabName = section;
+    const kids = section === 'kids';
+    const kinds = kids ? ['vod', 'series'] : [section === 'series' ? 'series' : 'vod'];
+    const kind = kinds[0];
     const root = IPTV.ui.el.querySelector('[data-pane="' + tabName + '"]');
     const L = kind === 'vod'
       ? { none: tr('media.movies.none'), noneHere: tr('media.movies.noneHere'), providerNone: tr('media.movies.providerNone'), loadFailed: tr('media.movies.loadFailed') }
@@ -108,7 +193,10 @@
     const track = q('.md-track');
     const bds = root.querySelectorAll('.md-bd');
 
-    // shelf: { id, title, kind: 'continue'|'recent'|'cat', items, total, loading, el, loaded }
+    // shelf: { id, title, kind, mkind, items, total, loading, el, loaded, query }
+    //   kind   favorites | continue | recent | cat (loaded here) · lib | tiles | colls (from the hub's library)
+    //   mkind  vod | series for shelves with one of them
+    //   query  what "Show all" opens in the grid
     let shelves = [];
     let built = false;
     let builtSig = '';
@@ -119,6 +207,11 @@
     let infoTimer = null;
     let bdIndex = 0;
     let bdUrl = '';
+    // The library's shelves for this section: { at, data, sig, promise }
+    const lib = { at: 0, data: null, sig: '', promise: null };
+    let waiting = false;        // for the library, before the first shelves
+    let enterWhenBuilt = false; // OK on the tab was pressed while waiting
+    let keepPlace = false;      // the next rebuild happens under you: stay on the same shelf
 
     function message(kindOf, text) {
       const box = q('.md-message');
@@ -135,38 +228,138 @@
       root.classList.remove('has-message');
     }
 
+    // The section's own part of Continue watching and the favourites.
+    const mine = (it, k) => IPTV.hasKids() ? IPTV.isKidsItem(k, it) === kids : !kids;
+
     function continueItems() {
-      return IPTV.continueWatching().filter((p) => (kind === 'vod' ? p.kind === 'vod' : p.kind === 'episode'));
+      return IPTV.continueWatching().filter((p) => kinds.indexOf(p.kind === 'vod' ? 'vod' : 'series') >= 0 && mine(p, p.kind === 'vod' ? 'vod' : 'series'));
     }
 
-    const favKind = kind === 'vod' ? 'vod' : 'series';
-    const favItems = () => (IPTV.mediaFavorites ? IPTV.mediaFavorites(favKind) : []);
+    function favItems() {
+      const out = [];
+      kinds.forEach((k) => IPTV.mediaFavorites(favKindOf(k)).forEach((it) => { if (mine(it, k)) out.push(Object.assign({ kind: k }, it, { kind: k })); }));
+      return out;
+    }
+
+    const cats = () => {
+      const out = [];
+      kinds.forEach((k) => IPTV.sectionCategories(k, kids).forEach((c) => out.push(Object.assign({ mkind: k }, c))));
+      return out;
+    };
+
+    // --- The hub's library (popular, genres, recently added …)
+
+    // Fetches the shelves if they are missing or old. Resolves to true if they have changed.
+    function loadLibrary() {
+      if (!IPTV.hasLibrary()) {
+        const had = !!lib.data;
+        lib.data = null;
+        lib.sig = '';
+        return Promise.resolve(had);
+      }
+      if (lib.data && Date.now() - lib.at < HOME_TTL) return Promise.resolve(false);
+      if (!lib.promise) {
+        lib.promise = src().libraryHome(section).then((d) => {
+          const sig = JSON.stringify([d.shelves.map((s) => [s.id, s.title, s.total, s.items.map((x) => x.id)]), d.genres, d.collections.map((c) => [c.id, c.count])]);
+          const changed = sig !== lib.sig;
+          lib.at = Date.now();
+          lib.data = d;
+          lib.sig = sig;
+          return changed;
+        }, () => false).then((changed) => { lib.promise = null; return changed; });
+      }
+      return lib.promise;
+    }
+
+    const LIB_TITLES = {
+      popular: () => tr(kids ? 'media.shelf.popularKids' : 'media.shelf.popular'),
+      again: () => tr('media.shelf.again'),
+      christmas: () => tr('media.shelf.christmas'),
+      recent: () => tr('media.recentlyAdded'),
+      top: () => tr('media.shelf.top'),
+      like: (s) => tr('media.shelf.like', { title: s.title || '' })
+    };
+
+    function libraryShelves() {
+      const d = lib.data;
+      if (!d) return [];
+      const out = d.shelves.filter((s) => LIB_TITLES[s.id]).map((s) => ({
+        id: 'lib:' + s.id, title: LIB_TITLES[s.id](s), kind: 'lib', items: s.items, total: s.total, loaded: true,
+        query: s.id === 'like' || s.total <= s.items.length ? null : { section, shelf: s.id }
+      }));
+      const tiles = [{ act: 'surprise', icon: 'shuffle', title: tr('media.surprise') }];
+      if (d.count.vod) tiles.push({ title: tr('media.allMovies'), icon: 'film', count: d.count.vod, query: { section, kind: 'vod' } });
+      if (d.count.series) tiles.push({ title: tr('media.allSeries'), icon: 'series', count: d.count.series, query: { section, kind: 'series' } });
+      d.genres.forEach((g) => {
+        if (!GENRES[g.id] || (kids && NOT_KIDS.includes(g.id))) return;
+        tiles.push({ title: GENRES[g.id][1], hue: GENRES[g.id][0], count: g.count, query: { section, genre: g.id } });
+      });
+      // Browse goes second: close to the top, but after something to look at straight away.
+      out.splice(Math.min(1, out.length), 0, { id: 'lib:tiles', title: tr('media.shelf.browse'), kind: 'tiles', items: tiles, total: tiles.length, loaded: true });
+      if (d.collections.length >= 3) {
+        const at = kids ? 2 : out.length;
+        out.splice(at, 0, { id: 'lib:colls', title: tr('media.shelf.collections'), kind: 'colls', items: d.collections, total: d.collections.length, loaded: true });
+      }
+      return out;
+    }
+
+    const RENDER = {
+      continue: progressCard,
+      tiles: linkTile,
+      colls: collectionCard
+    };
+    const itemHtml = (s, it, n) => (RENDER[s.kind] ? RENDER[s.kind](it, n) : posterHtml(it, s.mkind || kind, n));
+    const shelfHtml = (s) => s.items.map((it, n) => itemHtml(s, it, n)).join('') + (s.query && s.total > s.items.length ? allTile(s.total) : '');
 
     function build() {
-      const cats = IPTV.categories(kind);
       const list = [];
       const cont = continueItems();
       const favs = favItems();
+      const all = cats();
       if (favs.length) list.push({ id: 'favorites', title: tr('media.favourites'), kind: 'favorites', items: favs, total: favs.length, loaded: true });
       if (cont.length) list.push({ id: 'continue', title: tr('media.continueWatching'), kind: 'continue', items: cont, total: cont.length, loaded: true });
-      if (cats.length) list.push({ id: 'recent', title: tr('media.recentlyAdded'), kind: 'recent', items: [], total: null });
-      cats.forEach((c) => list.push({ id: String(c.id), title: c.name, kind: 'cat', items: [], total: c.count != null ? c.count : null }));
+      if (lib.data) Array.prototype.push.apply(list, libraryShelves());
+      else if (all.length) kinds.forEach((k) => list.push({ id: 'recent:' + k, title: kids ? tr(k === 'vod' ? 'media.recentMovies' : 'media.recentSeries') : tr('media.recentlyAdded'), kind: 'recent', mkind: k, items: [], total: null }));
+      all.forEach((c) => list.push({
+        id: c.mkind + ':' + c.id, catId: c.id, title: c.name, kind: 'cat', mkind: c.mkind, items: [], total: c.count != null ? c.count : null,
+        query: { category: String(c.id), kind: c.mkind }
+      }));
+      // Stay on the same shelf and title when the shelves are rebuilt under you (a first favourite, a moved category).
+      const was = keepPlace ? shelves[shelfIndex] : null;
+      const wasOn = was && was.el && was.el.querySelector('[data-last-focus]');
+      keepPlace = false;
+      if (was) {
+        shelves.forEach((old) => {
+          const s = old.loaded && old.items.length ? list.find((x) => x.id === old.id) : null;
+          if (s && !s.loaded) Object.assign(s, { items: old.items, total: old.total, loaded: true });
+        });
+      }
       shelves = list;
+      let at = was ? shelves.findIndex((s) => s.id === was.id) : -1;
+      // The shelf itself is gone: the one that took its place.
+      if (was && at < 0 && shelves[shelfIndex] && shelves[shelfIndex].loaded) at = shelfIndex;
       track.innerHTML = shelves.map((s, i) =>
         // ◀ ▶ stays within the shelf (▲ ▼ are handled by onKey) – so shelves off screen are never measured.
-        '<section class="md-shelf' + (s.kind === 'continue' ? ' is-cards' : '') + '" data-si="' + i + '" data-nav-lock="left right">' +
-          '<h2 class="shelf-title">' + esc(s.title) + '</h2>' +
+        '<section class="md-shelf' + (s.kind === 'continue' || s.kind === 'colls' ? ' is-cards' : s.kind === 'tiles' ? ' is-links' : '') + '" data-si="' + i + '" data-nav-lock="left right">' +
+          '<h2 class="shelf-title">' + esc(s.title) + (s.kind === 'cat' ? '<small>' + (kids ? tr(s.mkind === 'vod' ? 'media.moviesWord' : 'media.seriesWord') + (s.total ? ' · ' : '') : '') + (s.total ? nf.format(s.total) : '') + '</small>' : '') + '</h2>' +
           '<div class="shelf-viewport"><div class="shelf-track" data-scroll-track data-scroll-edge="120" data-remember-focus>' +
-            (s.kind === 'continue' ? s.items.map(progressCard).join('') : s.kind === 'favorites' ? s.items.map((it, n) => posterHtml(it, kind, n)).join('') : skeleton()) +
+            (s.loaded ? shelfHtml(s) : skeleton()) +
           '</div></div>' +
         '</section>'
       ).join('');
       shelves.forEach((s, i) => { s.el = track.children[i]; });
       built = true;
       builtSig = sigOf();
-      shelfIndex = 0;
-      scrollTo(0, true);
-      for (let i = 0; i < Math.min(3, shelves.length); i++) loadShelf(i);
+      shelfIndex = Math.max(0, at);
+      scrollTo(shelfIndex, true);
+      if (at >= 0 && wasOn) {
+        const same = [...shelves[at].el.querySelectorAll('[data-focusable]')].find((el) => ['data-id', 'data-act'].some((a) => el.hasAttribute(a) && el.getAttribute(a) === wasOn.getAttribute(a)));
+        if (same) same.setAttribute('data-last-focus', '');
+      }
+      // Something in the hero straight away (also when the first shelf did not have to be loaded).
+      const first = shelves[0] && shelves[0].loaded && shelves[0].kind !== 'tiles' ? shelves[0].items[0] : null;
+      if (first && !heroItem) setHero(first);
+      for (let i = shelfIndex; i < Math.min(shelfIndex + 3, shelves.length); i++) loadShelf(i);
     }
 
     function skeleton() {
@@ -175,42 +368,35 @@
       return h;
     }
 
-    function loadShelf(i, more) {
+    // One page per shelf; the rest is behind "Show all" (nobody walks sideways through 6,000 films).
+    function loadShelf(i) {
       const s = shelves[i];
-      if (!s || s.loading || s.kind === 'continue' || s.kind === 'favorites') return;
-      if (s.loaded && !more) return;
-      if (more && s.total != null && s.items.length >= s.total) return;
+      if (!s || s.loading || s.loaded) return;
       s.loading = true;
-      const offset = more ? s.items.length : 0;
-      const fn = kind === 'vod' ? src().vodList : src().seriesList;
-      fn({ category: s.kind === 'recent' ? 'recent' : s.id, offset, limit: PAGE, sort: s.kind === 'recent' ? 'added' : undefined })
+      const recent = s.kind === 'recent';
+      const fn = s.mkind === 'series' ? src().seriesList : src().vodList;
+      // Without the library "recently added" has every category: take more and keep the section's own.
+      fn({ category: recent ? 'recent' : s.catId, offset: 0, limit: recent && IPTV.hasKids() ? 200 : PAGE, sort: recent ? 'added' : undefined })
         .then((r) => {
           s.loading = false;
-          const items = (r && r.items) || [];
-          s.total = r && r.total != null ? r.total : s.total;
+          let items = (r && r.items) || [];
+          if (recent) items = items.filter((it) => mine(it, s.mkind)).slice(0, PAGE);
+          s.total = !recent && r && r.total != null ? r.total : s.total;
+          s.items = items;
+          s.loaded = true;
           const t = s.el.querySelector('.shelf-track');
-          if (!more) {
-            s.items = items;
-            s.loaded = true;
-            if (!items.length) {
-              s.el.classList.add('is-empty');
-              t.innerHTML = '<p class="md-shelf-empty">' + L.noneHere + '</p>';
-              return;
-            }
-            t.innerHTML = items.map((it, n) => posterHtml(it, kind, n)).join('');
-            if (i === shelfIndex && Nav.current() && Nav.current().classList.contains('is-skeleton')) focusShelf(i);
-            if (i === 0 && !heroItem) setHero(items[0]);
-          } else {
-            const start = s.items.length;
-            s.items = s.items.concat(items);
-            t.insertAdjacentHTML('beforeend', items.map((it, n) => posterHtml(it, kind, start + n)).join(''));
+          if (!items.length) {
+            s.el.classList.add('is-empty');
+            t.innerHTML = '<p class="md-shelf-empty">' + L.noneHere + '</p>';
+            return;
           }
+          t.innerHTML = shelfHtml(s);
+          if (i === shelfIndex && Nav.current() && Nav.current().classList.contains('is-skeleton')) focusShelf(i);
+          if (i === 0 && !heroItem) setHero(items[0]);
         })
         .catch((err) => {
           s.loading = false;
-          if (!more) {
-            s.el.querySelector('.shelf-track').innerHTML = '<p class="md-shelf-empty">' + tr('media.loadFailedDetail', { error: esc(err.message) }) + '</p>';
-          }
+          s.el.querySelector('.shelf-track').innerHTML = '<p class="md-shelf-empty">' + tr('media.loadFailedDetail', { error: esc(err.message) }) + '</p>';
         });
     }
 
@@ -293,10 +479,8 @@
         scrollTo(si);
         for (let k = si; k <= si + 2; k++) loadShelf(k);
       }
-      const s = shelves[si];
-      const idx = +t.getAttribute('data-i');
-      if (s && s.items.length - idx < 8) loadShelf(si, true);
-      const it = itemAt(t);
+      const shelf = shelves[si];
+      const it = shelf && (shelf.kind === 'tiles' || shelf.kind === 'colls') ? null : itemAt(t);
       clearTimeout(heroTimer);
       clearTimeout(infoTimer);
       if (!it) return;
@@ -304,50 +488,61 @@
       // The plot and background come from the info page – fetch them once focus has rested for a while.
       if (it.position == null) {
         infoTimer = setTimeout(() => {
-          info(kind, it.id).then((full) => { if (heroItem === it) setHero(it, full); }, () => {});
+          info(kindOf(it, shelf.mkind || kind), it.id).then((full) => { if (heroItem === it) setHero(it, full); }, () => {});
         }, INFO_DWELL);
       }
     });
+
+    function openAll(s) {
+      if (s && s.query) IPTV.library.open({ title: s.title, query: s.query, kind: s.mkind || kind, kids });
+    }
 
     root.addEventListener('nav:activate', (e) => {
       const t = e.target;
       const act = t.getAttribute('data-act');
       if (act === 'settings') { Router.go('settings', { section: 'iptv-source' }); return; }
       if (act === 'retry') { IPTV.reload(); message('loading'); return; }
+      const sh = t.closest('.md-shelf');
+      const s = sh && shelves[+sh.getAttribute('data-si')];
+      if (act === 'all') { openAll(s); return; }
       const it = itemAt(t);
       if (!it) return;
-      if (it.position != null) resume(it);
-      else detail.open(kind, it);
+      if (s.kind === 'tiles') {
+        if (it.act === 'surprise') surprise(section);
+        else IPTV.library.open({ title: it.title, query: it.query, kind: it.query.kind || kind, kids });
+      } else if (s.kind === 'colls') {
+        IPTV.library.open({ title: it.name, query: { section, collection: it.id }, kind: 'vod', kids });
+      } else if (it.position != null) resume(it);
+      else detail.open(kindOf(it, s.mkind || kind), it);
     });
 
-    function toggleFav(it) {
-      if (!it) return;
-      const was = IPTV.isMediaFavorite(favKind, it.id);
-      IPTV.toggleMediaFavorite(favKind, it);
-      UI.toast(was ? tr('media.favRemoved', { name: it.title }) : tr('media.favAdded', { name: it.title }));
+    // Hold OK on a title in a category: the category as well.
+    function categoryItems(s) {
+      if (!s || s.kind !== 'cat') return [];
+      return [
+        { label: tr('media.showAllIn', { name: s.title }), action: () => openAll(s) },
+        { label: kids ? tr('media.moveFromKids') : tr('media.moveToKids'), action: () => {
+          IPTV.setKidsCategory(s.mkind, s.catId, !kids);
+          UI.toast(kids ? tr('media.movedFromKids', { name: s.title }) : tr('media.movedToKids', { name: s.title }), 4000);
+        } }
+      ];
     }
 
     root.addEventListener('nav:longpress', (e) => {
       const it = itemAt(e.target);
       if (!it) return;
+      const s = shelves[+e.target.closest('.md-shelf').getAttribute('data-si')];
+      if (s.kind === 'tiles' || s.kind === 'colls') return;
       if (it.position == null) {
-        const fav = IPTV.isMediaFavorite(favKind, it.id);
-        UI.menu({
-          title: it.title,
-          subtitle: it.year ? String(it.year) : '',
-          items: [
-            { label: tr('media.showDetails'), action: () => detail.open(kind, it) },
-            { label: fav ? tr('media.removeFavourite') : tr('media.addFavourite'), action: () => toggleFav(it) }
-          ]
-        });
+        posterMenu(it, s.mkind || kind, categoryItems(s));
         return;
       }
       UI.menu({
         title: it.kind === 'episode' && it.seriesTitle ? it.seriesTitle : it.title,
         items: [
           { label: tr('media.continueWatching'), action: () => resume(it) },
-          { label: tr('media.showDetails'), action: () => detail.open(kind, it.kind === 'episode' && it.seriesId ? { id: it.seriesId, title: it.seriesTitle } : it) },
-          { label: tr('media.removeFromContinue'), danger: true, action: () => IPTV.saveProgress(Object.assign({}, it, { position: it.duration || 1, duration: it.duration || 1 }), { final: true }) }
+          { label: tr('media.showDetails'), action: () => detail.open(it.kind === 'episode' ? 'series' : 'vod', it.kind === 'episode' && it.seriesId ? { id: it.seriesId, title: it.seriesTitle || it.title } : it) },
+          { label: tr('media.removeFromContinue'), danger: true, action: () => IPTV.saveProgress(Object.assign({}, it, { position: it.duration || 1, duration: it.duration || 1 }), { final: true, removed: true }) }
         ]
       });
     });
@@ -356,8 +551,7 @@
       shown = true;
       if (!IPTV.configured()) { message('setup'); return; }
       const st = IPTV.status();
-      const cats = IPTV.categories(kind);
-      if (!cats.length && !continueItems().length) {
+      if (!cats().length && !continueItems().length) {
         if (st.state === 'loading' || st.state === 'idle') {
           message('loading'); // redrawn via IPTV.onChange / the status event
           return;
@@ -367,12 +561,36 @@
         return;
       }
       hideMessage();
-      if (!built) build();
+      if (built) {
+        // Newer shelves are put in place while you are not in them (e.g. after a film has been watched).
+        loadLibrary().then((changed) => {
+          const inside = Nav.current() && root.contains(Nav.current());
+          if (changed && built && shown && !inside && !IPTV.ui.topScreen()) { heroItem = null; build(); }
+        });
+        return;
+      }
+      if (lib.data || !IPTV.hasLibrary()) { if (!IPTV.hasLibrary()) lib.data = null; build(); return; }
+      // The hub answers in a few milliseconds; if it does not, the categories are shown without waiting.
+      if (waiting) return;
+      waiting = true;
+      const done = () => {
+        if (!waiting) return;
+        waiting = false;
+        if (built || !shown) return;
+        hideMessage();
+        build();
+        if (enterWhenBuilt) { enterWhenBuilt = false; const f = enter(); if (f) Nav.focus(f, { force: true }); }
+      };
+      loadLibrary().then(done);
+      setTimeout(done, 2500);
+      message('loading');
     }
 
     function enter() {
+      if (!built && waiting) { enterWhenBuilt = true; return null; }
       if (root.classList.contains('has-message')) return q('.md-message [data-focusable]');
       if (!built) return null;
+      enterWhenBuilt = false;
       return focusShelf(shelfIndex) || null;
     }
 
@@ -383,7 +601,8 @@
       if (!sh) return false;
       if (name === 'yellow') {
         const it = itemAt(cur);
-        if (it && it.position == null) toggleFav(it);
+        const s = shelves[+sh.getAttribute('data-si')];
+        if (it && it.position == null && s.kind !== 'tiles' && s.kind !== 'colls') toggleFavorite(s.mkind || kind, it);
         return true;
       }
       const si = +sh.getAttribute('data-si');
@@ -408,7 +627,7 @@
 
     // New categories/Continue watching from the source. Only rebuild when the categories have changed –
     // otherwise Continue watching is updated in place, so that you do not lose your place.
-    const sigOf = () => IPTV.categories(kind).map((c) => c.id).join('|');
+    const sigOf = () => cats().map((c) => c.mkind + c.id + ':' + (c.count || '')).join('|') + '|' + (lib.data ? 1 : 0);
 
     // Continue watching and Favourites are updated in place (so that you do not lose your place),
     // but the shelf is added/removed by rebuilding.
@@ -433,25 +652,31 @@
     }
 
     function updateFavorites() {
-      if (!updateShelf('favorites', favItems(), (it, n) => posterHtml(it, kind, n))) return false;
+      if (!updateShelf('favorites', favItems(), (it, n) => posterHtml(it, it.kind, n))) return false;
       // The star badges on the other shelves.
       track.querySelectorAll('.poster[data-id]').forEach((el) => {
-        el.classList.toggle('is-fav', IPTV.isMediaFavorite(favKind, el.getAttribute('data-id')));
+        const id = el.getAttribute('data-id');
+        el.classList.toggle('is-fav', kinds.some((k) => IPTV.isMediaFavorite(favKindOf(k), id)));
       });
       return true;
     }
 
     IPTV.onChange((reason) => {
       if (reason === 'favorites') return;
+      // Something has been watched, or the catalogue has changed: fetch the library's shelves again next time.
+      if (reason !== 'mediaFavorites') lib.at = 0;
+      if (reason === 'catalog' || reason === 'categories' || reason === 'config') lib.data = null;
       if (built && sigOf() === builtSig && updateContinue() && updateFavorites()) return;
       const wasIn = Nav.current() && root.contains(Nav.current());
       built = false;
       heroItem = null;
+      keepPlace = keepPlace || !!wasIn || !!IPTV.ui.topScreen();
       if (shown && IPTV.ui.tab() === tabName) {
         show();
         if (wasIn) {
           const f = enter();
           if (f) Nav.focus(f, { force: true });
+          else IPTV.ui.focusTabs();
         }
       } else {
         track.innerHTML = '';
@@ -468,6 +693,7 @@
       resume() { if (!built) show(); },
       hide() {
         shown = false;
+        enterWhenBuilt = keepPlace = false;
         clearTimeout(heroTimer);
         clearTimeout(infoTimer);
       },
@@ -497,10 +723,16 @@
         '<div class="md-d-seasons" data-scroll-viewport><div class="md-d-seasons-track" data-scroll-track data-scroll-edge="80"></div></div>' +
         '<div class="shelf-viewport md-d-eps"><div class="shelf-track" data-scroll-track data-scroll-edge="120"></div></div>' +
       '</div>' +
+      '<div class="md-d-more" hidden data-nav-lock="left right">' +
+        '<h2 class="shelf-title">' + tr('media.moreLikeThis') + '</h2>' +
+        '<div class="shelf-viewport"><div class="shelf-track" data-scroll-track data-scroll-edge="120" data-remember-focus></div></div>' +
+      '</div>' +
       '<div class="md-d-state"></div>';
     const q = (sel) => root.querySelector(sel);
 
-    const D = { kind: null, item: null, full: null, season: 0, token: 0, open: false, fromHome: false };
+    // more: the hub's { versions, items } for the title · back: titles opened from "More like this" on the way here
+    // pick: set when the title came from "Surprise me" ({ section, query, seen })
+    const D = { kind: null, item: null, full: null, more: null, back: [], pick: null, season: 0, token: 0, open: false, fromHome: false };
     let seasonTimer = null;
 
     function epProgress(ep) {
@@ -529,7 +761,7 @@
           '<button class="btn btn-primary" data-focusable data-act="play">' + u.icon('play') +
             '<span>' + (p ? tr('media.resumeFrom', { time: u.clock(p.position) }) : tr('media.play')) + '</span></button>' +
           (p ? '<button class="btn" data-focusable data-act="restart">' + u.icon('restart') + '<span>' + tr('media.fromStart') + '</span></button>' : '') +
-          favButton(full);
+          favButton(full) + extraButtons();
       } else {
         const n = nextEpisode(full);
         const label = n.ep
@@ -538,8 +770,63 @@
         box.innerHTML =
           '<button class="btn btn-primary" data-focusable data-act="play"' + (n.ep ? '' : ' disabled') + '>' + u.icon('play') + '<span>' + label + '</span></button>' +
           (n.progress ? '<button class="btn" data-focusable data-act="restart">' + u.icon('restart') + '<span>' + tr('media.fromStart') + '</span></button>' : '') +
-          favButton(full);
+          favButton(full) + extraButtons();
       }
+    }
+
+    // Another version (4K, dubbed …) of the same title, and the next suggestion from "Surprise me".
+    function extraButtons() {
+      const v = (D.more && D.more.versions) || [];
+      return (v.length > 1 ? '<button class="btn" data-focusable data-act="versions">' + u.icon('layout') + '<span>' + tr('media.versions', { n: v.length }) + '</span></button>' : '') +
+        (D.pick ? '<button class="btn" data-focusable data-act="again">' + u.icon('shuffle') + '<span>' + tr('media.surpriseAgain') + '</span></button>' : '');
+    }
+
+    function versionMenu() {
+      const cur = D.item;
+      UI.menu({
+        title: (D.full || cur).title,
+        subtitle: tr('media.versionsHint'),
+        stacked: true,
+        items: D.more.versions.slice(0, 7).map((v) => ({
+          label: v.category || v.title,
+          detail: (String(v.id) === String(cur.id) ? tr('media.versionCurrent') + ' · ' : '') + v.title,
+          selected: String(v.id) === String(cur.id),
+          action: () => { if (String(v.id) !== String(cur.id)) show(D.kind, Object.assign({}, cur, { id: v.id, title: v.title, versions: 0 })); }
+        }))
+      });
+    }
+
+    function renderMore() {
+      const items = (D.more && D.more.items) || [];
+      const box = q('.md-d-more');
+      box.hidden = items.length < 3;
+      const t = box.querySelector('.shelf-track');
+      t.dataset.offset = '0';
+      t.style.transform = '';
+      t.innerHTML = box.hidden ? '' : items.map((it, i) => posterHtml(it, D.kind, i)).join('');
+    }
+
+    // Arrives a moment after the page: the buttons are redrawn without moving the focus.
+    function loadMore(token) {
+      D.more = null;
+      renderMore();
+      if (!IPTV.hasLibrary()) return;
+      src().libraryMore(D.kind, D.item.id).then((m) => {
+        if (token !== D.token || !D.open) return;
+        D.more = m;
+        if (m.kids != null) {
+          IPTV.rememberKids(D.item.id, m.kids);
+          if (D.full) D.full.kids = m.kids;
+        }
+        renderMore();
+        const cur = Nav.current();
+        const act = cur && root.contains(cur) ? cur.getAttribute('data-act') : null;
+        renderActions();
+        if (act && !document.contains(cur)) {
+          const f = q('.md-d-actions [data-act="' + act + '"]') || q('.md-d-actions [data-focusable]');
+          if (f) Nav.focus(f, { force: true });
+        }
+      }, () => {});
     }
 
     function favButton(full) {
@@ -641,9 +928,12 @@
     function load() {
       const token = ++D.token;
       state('loading');
+      loadMore(token);
       return info(D.kind, D.item.id).then((full) => {
         if (token !== D.token) return null;
         D.full = Object.assign({}, D.item, full);
+        // Follows with the playback into Continue watching (direct mode and older hubs have no other way to know).
+        D.full.kids = D.more && D.more.kids != null ? D.more.kids : IPTV.isKidsItem(D.kind, D.full);
         // Start on the season with the episode in progress.
         if (D.kind === 'series') {
           const n = nextEpisode(D.full);
@@ -663,11 +953,20 @@
 
     function open(kind, item, opts) {
       opts = opts || {};
+      D.back = [];
+      D.pick = opts.pick || null;
+      D.fromHome = !!opts.fromHome;
+      return show(kind, item);
+    }
+
+    // Show a title on the page (which may already be open with another).
+    function show(kind, item) {
       D.kind = kind === 'movies' ? 'vod' : kind;
       D.item = item;
       D.full = null;
+      D.more = null;
       D.season = 0;
-      D.fromHome = !!opts.fromHome;
+      root.classList.remove('is-down', 'is-more');
       if (!D.open) {
         D.open = true;
         IPTV.ui.pushScreen({
@@ -694,6 +993,11 @@
 
     function close() {
       if (!D.open) return;
+      if (D.back.length) {
+        const b = D.back.pop();
+        show(b.kind, b.item);
+        return;
+      }
       IPTV.ui.popScreen();
       if (D.fromHome) {
         D.fromHome = false;
@@ -705,7 +1009,7 @@
       const f = D.full;
       IPTV.playback.play({
         id: f.id, kind: 'vod', url: f.url, title: f.title, poster: f.poster, backdrop: f.backdrop,
-        duration: f.duration, year: f.year, plot: f.plot || '', genre: f.genre || ''
+        duration: f.duration, year: f.year, plot: f.plot || '', genre: f.genre || '', kids: f.kids
       }, { start });
     }
 
@@ -735,6 +1039,16 @@
     root.addEventListener('nav:activate', (e) => {
       const t = e.target;
       const act = t.getAttribute('data-act');
+      const more = t.closest('.md-d-more');
+      if (more) {
+        const it = D.more && D.more.items[+t.getAttribute('data-i')];
+        if (!it) return;
+        D.back = D.back.concat({ kind: D.kind, item: D.item }).slice(-12);
+        show(kindOf(it, D.kind), it);
+        return;
+      }
+      if (act === 'versions') { versionMenu(); return; }
+      if (act === 'again') { surprise(D.pick.section, D.pick.query, D.pick); return; }
       if (act === 'play') playAction(false);
       else if (act === 'restart') playAction(true);
       else if (act === 'fav') {
@@ -759,6 +1073,12 @@
 
     root.addEventListener('nav:longpress', (e) => {
       const t = e.target;
+      if (t.closest('.md-d-more')) {
+        const it = D.more && D.more.items[+t.getAttribute('data-i')];
+        if (it) toggleFavorite(D.kind, it);
+        t.classList.toggle('is-fav', !!it && IPTV.isMediaFavorite(favKindOf(kindOf(it, D.kind)), it.id));
+        return;
+      }
       if (!t.hasAttribute('data-ep')) return;
       const ep = D.full.seasons[D.season].episodes[+t.getAttribute('data-ep')];
       const p = epProgress(ep);
@@ -775,6 +1095,7 @@
     root.addEventListener('nav:focus', (e) => {
       const t = e.target;
       root.classList.toggle('is-down', !!t.closest('.md-d-series'));
+      root.classList.toggle('is-more', !!t.closest('.md-d-more'));
       if (t.hasAttribute('data-season')) {
         clearTimeout(seasonTimer);
         const i = +t.getAttribute('data-season');
@@ -789,18 +1110,50 @@
       }
       const cur = Nav.current();
       if (name === 'up' && cur && cur.closest('.md-d-actions')) return true;
+      const series = !q('.md-d-series').hidden;
+      // The rows move when the focus changes level, so up and down go by the order on the page.
+      if (name === 'down' && cur && !q('.md-d-more').hidden && (cur.closest('.md-d-eps') || (!series && cur.closest('.md-d-actions')))) {
+        const f = q('.md-d-more [data-last-focus]') || q('.md-d-more [data-focusable]');
+        if (f) Nav.focus(f, { force: true });
+        return true;
+      }
+      if (cur && cur.closest('.md-d-more') && (name === 'up' || name === 'down')) {
+        if (name === 'up') {
+          const f = (series && (q('.md-d-eps [data-focusable]') || q('.md-season.is-active'))) || q('.md-d-actions [data-focusable]');
+          if (f) Nav.focus(f, { force: true });
+        }
+        return true;
+      }
       return false;
     }
 
-    return { open, close, isOpen: () => D.open, reload: load };
+    return { open, show, isPick: () => !!(D.open && D.pick), setPick: (p) => { D.pick = p; D.back = []; }, close, isOpen: () => D.open, reload: load };
   })();
 
   function episodeMedia(full, ep) {
     return {
       id: ep.id, kind: 'episode', url: ep.url, title: ep.title, seriesId: full.id, seriesTitle: full.title,
       season: ep.season, episode: ep.episode, poster: full.poster, backdrop: full.backdrop, still: ep.still,
-      duration: ep.duration, plot: ep.plot || full.plot || ''
+      duration: ep.duration, plot: ep.plot || full.plot || '', kids: full.kids
     };
+  }
+
+  // "Surprise me": something good you have not seen. query: { kind, genre }.
+  let picking = false;
+  function surprise(section, query, prev) {
+    if (picking) return;
+    picking = true;
+    const seen = ((prev && prev.seen) || []).slice(-100);
+    src().libraryRandom(Object.assign({ section, not: seen.join(',') }, query || {})).then((it) => {
+      if (!it) { UI.toast(tr('media.surpriseNone')); return; }
+      const pick = { section, query, seen: seen.concat(it.id) };
+      if (prev && detail.isPick()) {
+        detail.setPick(pick);
+        detail.show(it.kind, it);
+      } else {
+        detail.open(it.kind, it, { pick });
+      }
+    }, (err) => UI.toast(err.message, 4000)).then(() => { picking = false; });
   }
 
   // --- Continue watching (from a shelf or the home screen) ----------------------------------------
@@ -827,17 +1180,24 @@
     detail.open('vod', { id: p.id, title: p.title, poster: p.poster, backdrop: p.backdrop }, opts).then((full) => {
       if (!full) return;
       IPTV.playback.play({
-        id: full.id, kind: 'vod', url: full.url, title: full.title, poster: full.poster, backdrop: full.backdrop, duration: full.duration
+        id: full.id, kind: 'vod', url: full.url, title: full.title, poster: full.poster, backdrop: full.backdrop, duration: full.duration, kids: full.kids
       }, { start: p.position });
     });
   }
 
-  browser('vod');
+  browser('movies');
   browser('series');
+  browser('kids');
 
   IPTV.media = {
     openDetail: detail.open,
     closeDetail: detail.close,
-    resume
+    resume,
+    surprise,
+    posterHtml,
+    posterMenu,
+    toggleFavorite,
+    kindOf,
+    genreName
   };
 })(window);

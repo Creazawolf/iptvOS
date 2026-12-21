@@ -75,6 +75,8 @@
 }
 
 .poster-label small { color: var(--label-3); font-weight: 600; }
+.poster-label b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.poster-label b + small { display: block; color: var(--label-2); font-size: 20px; }
 
 .poster.is-focused .poster-label,
 .card.is-focused .card-label { opacity: 1; transform: none; }
@@ -155,7 +157,9 @@ body.lite .poster.is-skeleton .poster-face { animation: none; }
   font-size: 72px;
   font-weight: 750;
   letter-spacing: -0.03em;
-  line-height: 1.02;
+  line-height: 1.04;
+  /* Room for g, j and p below the last line (the clamp cuts at the edge). */
+  padding-bottom: 0.14em;
   text-shadow: 0 4px 30px rgba(0, 0, 0, 0.45);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -169,7 +173,7 @@ body.lite .poster.is-skeleton .poster-face { animation: none; }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  margin: 16px 0 0;
+  margin: 8px 0 0;
   font-size: 24px;
   font-weight: 600;
   color: var(--label-2);
@@ -224,15 +228,18 @@ body.lite .poster.is-skeleton .poster-face { animation: none; }
   padding-bottom: 58px;
   margin-bottom: -44px;
   /* Shelves far off screen are not drawn at all (layout, painting and GPU layers are skipped).
-     The height is measured; "auto" remembers the real one once the shelf has been shown. */
+     The height is measured, without the padding; "auto" remembers the real one once the shelf has been shown. */
   content-visibility: auto;
-  contain-intrinsic-size: auto 1920px auto 460px;
+  contain-intrinsic-size: auto 1920px auto 402px;
 }
-.md-shelf.is-cards { contain-intrinsic-size: auto 1920px auto 463px; }
+.md-shelf.is-cards { contain-intrinsic-size: auto 1920px auto 405px; }
 .md-shelf .poster { width: 200px; height: 300px; }
 .md-shelf .shelf-title { margin-bottom: 28px; }
 /* The title is in the hero above – no label below the poster. */
-.md-shelf .poster-label { display: none; }
+/* The title is on the poster; year and rating show below it once the hero has scrolled away. */
+.md-shelf .poster-label { display: none; margin-top: 18px; }
+.md-shelf .poster-label b { display: none; }
+.is-scrolled .md-shelf .poster-label { display: block; }
 .md-shelf .shelf-track { gap: 34px; }
 .md-shelf.is-empty { display: none; }
 
@@ -242,6 +249,41 @@ body.lite .poster.is-skeleton .poster-face { animation: none; }
   font-size: 22px;
   color: var(--label-3);
 }
+
+.md-shelf .shelf-title small { margin-left: 14px; font-size: 21px; font-weight: 600; color: var(--label-3); }
+
+/* "Show all" last on a shelf. */
+.md-all .poster-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--label-2);
+}
+.md-all .icon { font-size: 40px; margin-bottom: 8px; }
+.md-all b { font-size: 23px; font-weight: 650; }
+.md-all small { font-size: 20px; font-weight: 600; color: var(--label-3); }
+.md-all.is-focused .poster-face { color: var(--on-plate); background: var(--plate); }
+.md-all.is-focused small { color: var(--on-plate-2); }
+
+/* Browse: genres and everything. */
+.md-shelf.is-links { contain-intrinsic-size: auto 1920px auto 222px; }
+.md-link { width: 252px; height: 120px; border-radius: 24px; }
+.md-link .card-face {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 18px 22px;
+  background: linear-gradient(150deg, hsl(var(--h, 220) 34% 38%), hsl(var(--h, 220) 42% 17%));
+}
+.md-link.is-plain .card-face { background: linear-gradient(165deg, #3a3a41, #1d1d21); }
+.md-link b { position: relative; font-size: 25px; font-weight: 650; letter-spacing: -0.01em; }
+.md-link small { position: relative; margin-top: 2px; font-size: 19px; font-weight: 600; color: rgba(255, 255, 255, 0.66); }
+.md-link .icon { position: absolute; top: 18px; right: 20px; font-size: 28px; color: rgba(255, 255, 255, 0.8); }
+.md-shelf.is-links .shelf-track { gap: 24px; }
+
+.md-coll .card-face { background: linear-gradient(165deg, #34343b, #17171a); }
 
 /* Continue watching cards */
 .md-card { width: 400px; height: 225px; }
@@ -329,7 +371,8 @@ body.lite .poster.is-skeleton .poster-face { animation: none; }
   font-size: 80px;
   font-weight: 750;
   letter-spacing: -0.032em;
-  line-height: 1.0;
+  line-height: 1.04;
+  padding-bottom: 0.14em;
   text-shadow: 0 4px 30px rgba(0, 0, 0, 0.4);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -343,7 +386,7 @@ body.lite .poster.is-skeleton .poster-face { animation: none; }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  margin: 20px 0 0;
+  margin: 10px 0 0;
   font-size: 25px;
   font-weight: 600;
   color: var(--label-2);
@@ -434,6 +477,102 @@ body.lite .poster.is-skeleton .poster-face { animation: none; }
 
 .md-d-error { display: flex; align-items: center; gap: 22px; font-size: 24px; color: var(--label-2); }
 .md-d-error .icon { font-size: 36px; color: var(--orange); }
+
+/* More like this: below the buttons (films) or the episodes (series). Its heading shows at the bottom edge. */
+.md-d-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 836px;
+  transition: transform var(--t-move) var(--ease), opacity 0.3s ease;
+}
+.md-d-more .poster { width: 200px; height: 300px; }
+.md-d-more .poster-label { margin-top: 18px; }
+.md-d-more .poster-label b { display: none; }
+.md-d-more .shelf-track { gap: 34px; }
+.md-d-more .shelf-title { margin-bottom: 28px; }
+.md-detail.is-series .md-d-more { top: 1016px; }
+.md-d-series { transition: transform var(--t-move) var(--ease), opacity 0.3s ease; }
+.md-detail.is-more .md-d-more { transform: translate3d(0, -236px, 0); }
+.md-detail.is-more .md-d-body { opacity: 0.6; }
+.md-d-cast, .md-d-actions { transition: opacity 0.2s ease; }
+.md-detail.is-more .md-d-cast, .md-detail.is-more .md-d-actions { opacity: 0; }
+.md-detail.is-series.is-more .md-d-more { transform: translate3d(0, -530px, 0); }
+.md-detail.is-series.is-more .md-d-series { opacity: 0.35; transform: translate3d(0, -530px, 0); }
+.md-detail.is-series.is-more .md-d-body { opacity: 0; transform: translate3d(0, -530px, 0); }
+
+/* --- The grid (library.js) ------------------------------------------------------------------- */
+
+.lib { background: #060608; }
+
+.lib-head {
+  position: absolute;
+  left: var(--safe-x);
+  right: var(--safe-x);
+  top: 56px;
+  display: flex;
+  align-items: center;
+}
+
+.lib-title {
+  margin: 0;
+  max-width: 820px;
+  padding-bottom: 0.1em;
+  font-size: 52px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-count { margin-left: 20px; padding-top: 12px; font-size: 26px; font-weight: 600; color: var(--label-3); }
+.lib-filters { display: flex; gap: 22px; margin-left: auto; }
+
+.lib-pill {
+  flex: none;
+  color: var(--label-2);
+  background: var(--fill-1);
+  transition: transform var(--t-focus) var(--ease), background-color 0.15s ease, color 0.15s ease;
+}
+.lib-pill.is-active { color: var(--label); background: var(--fill-3); }
+.lib-pill.is-focused {
+  color: var(--on-plate);
+  background: var(--plate);
+  transform: scale(1.08);
+  box-shadow: inset 0 1.5px 1px #fff, 0 14px 30px -12px rgba(0, 0, 0, 0.7);
+}
+
+.lib-view {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 160px;
+  bottom: 0;
+  overflow: hidden;
+}
+
+.lib-track { position: relative; top: 36px; transition: transform 0.3s var(--ease); will-change: transform; }
+
+/* ROW_H in library.js: the poster, its title and the gap. */
+.lib-row {
+  position: absolute;
+  left: var(--safe-x);
+  right: var(--safe-x);
+  top: 0;
+  height: 386px;
+  display: grid;
+  grid-template-columns: repeat(8, 190px);
+  justify-content: space-between;
+}
+.lib-row .poster { width: 190px; height: 285px; }
+.lib-row .poster-label { left: -10px; width: 210px; margin-top: 18px; font-size: 20px; }
+.lib-row .poster-label b + small { margin-top: 1px; font-size: 18px; }
+
+.lib-state { position: absolute; left: 0; right: 0; top: 440px; text-align: center; font-size: 26px; color: var(--label-2); }
+.lib-state .spinner { margin: 0 auto; }
+.lib-state .btn { margin: 26px auto 0; }
 
 /* Movie/series marked as a favourite */
 .poster-star {

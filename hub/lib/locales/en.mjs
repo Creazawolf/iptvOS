@@ -11,6 +11,7 @@ export default {
     badAdminToken: 'Wrong or missing admin token',
     badToken: 'Wrong or missing token',
     badKind: 'kind must be live, vod or series',
+    badSection: 'section must be movies, series or kids',
     missingCategory: 'category is missing',
     missingId: 'id is missing',
     missingIds: 'ids is missing',

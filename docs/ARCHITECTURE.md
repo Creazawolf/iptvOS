@@ -127,7 +127,7 @@ series `"p1:s:17"`. M3U lists get stable hash ids (`"p2:Xy3…"`).
 
 ```js
 Channel  = { id, playlistId, name, logo, num, categoryId, epgId, url, catchup: bool, catchupDays /* 0 = none */ }
-Category = { id, name, count }
+Category = { id, name, count, kids? /* movies and series: belongs under Kids */ }
 Movie    = { id, title, year, poster, backdrop, rating /* 0–10 | null */, added /* unix s */, categoryId }
 Series   = { id, title, year, poster, backdrop, rating, added, categoryId }
 Episode  = { id, season, episode, title, plot, duration /* s */, still, url, progress }
@@ -158,7 +158,7 @@ Progress = { id, kind: 'vod'|'episode', seriesId?, title, subtitle, poster, back
 | Method | Route | Response |
 | --- | --- | --- |
 | GET | `/api/health` | `{ ok, version, name }` |
-| GET | `/api/tv/bootstrap` | `{ rev, hash, name, version, caps:{ stream, wallpapers }, imgBase, playlists:[{ id, name, type, enabled, status:{ ok, refreshing, step, error, warnings, updatedAt, counts, expires, … } }], live:{ categories:[Category], favorites:[Channel] }, vod:{ categories, favorites:[Movie] }, series:{ categories, favorites:[Series] }, continue:[Progress], positions:{ ID:[position, duration] } }`. `step`, `error` and `warnings` are in the request's language. With `?since=<hash>` and nothing changed: `{ same: true, hash }` (the TV doesn't have to redraw). |
+| GET | `/api/tv/bootstrap` | `{ rev, hash, name, version, caps:{ stream, wallpapers, library }, imgBase, playlists:[{ id, name, type, enabled, status:{ ok, refreshing, step, error, warnings, updatedAt, counts, expires, … } }], live:{ categories:[Category], favorites:[Channel] }, vod:{ categories, favorites:[Movie] }, series:{ categories, favorites:[Series] }, continue:[Progress], positions:{ ID:[position, duration] } }`. `step`, `error` and `warnings` are in the request's language. With `?since=<hash>` and nothing changed: `{ same: true, hash }` (the TV doesn't have to redraw). |
 | GET | `/api/events` | SSE. `event: rev` `data: {"rev":N,"reason":"favorites\|mediaFavorites\|curation\|playlists\|catalog\|settings"}` on every change (the first message after connecting has no `reason`). `event: continue` `data: {"count":N}` when Continue watching changes. Ping comment every 25 s, `retry: 3000`. |
 | GET | `/api/live/channels?category=ID` | `{ items:[Channel] }` sorted by number. `category=favorites` gives the favourites. |
 | GET | `/api/live/epg?ids=ID,ID,…` | `{ epg: { ID: { now: Program\|null, next: Program\|null } } }` (max 50 ids per call, cached 10 min, at most 4 calls to the provider at a time) |
@@ -170,7 +170,11 @@ Progress = { id, kind: 'vod'|'episode', seriesId?, title, subtitle, poster, back
 | GET | `/api/vod/info?id=ID` | `Movie & { plot, genre, cast, director, duration /* s */, trailer /* YouTube URL */, url, progress }` |
 | GET | `/api/series/list?category=ID&offset&limit&sort` | `{ total, items:[Series] }`. `category=recent` exists. |
 | GET | `/api/series/info?id=ID` | `Series & { plot, genre, cast, director, trailer, seasons:[{ season, name, poster, episodes:[Episode] }] }` (season 0 = "Extras", last; seasons and episodes without a real name get "Season N" / "Episode N" in the request's language) |
-| GET | `/api/search?q=…&limit=30&all=0` | `{ live:[Channel], vod:[Movie], series:[Series] }`. Ignores diacritics (`skargard` finds "Skärgård") and matches the start of words. Without `all`, visible categories are searched (+ favourites for live); `all=1` searches everything. |
+| GET | `/api/library/home?section=movies\|series\|kids` | the top of Movies, Series or Kids: `{ shelves:[{ id, title?, total, items }], genres:[{ id, count }], collections:[{ id, name, count, backdrop }], count:{ vod, series } }`. Items also have `kind`. Shelf ids: `popular`, `again` (Kids: watched before), `christmas` (24 Nov–6 Jan), `recent`, `like` (more like the last thing watched), `top` (a new selection every day). |
+| GET | `/api/library/browse?section=…` or `?category=ID` | the grid: `{ total, items, genres, decades }`. Filters: `kind`, `genre` (TMDB number), `decade` (1990), `collection`, `shelf`. `sort=popular\|added\|year\|rating\|name`, `offset`, `limit` ≤ 200. |
+| GET | `/api/library/more?kind=vod\|series&id=ID` | for the details page: `{ versions:[{ id, title, category }], kids, items }` – the same title in other categories, and similar titles. |
+| GET | `/api/library/random?section=…&kind&genre&not=ID,ID` | `{ item }` – something not watched yet, among the better ones. `not` = already suggested. |
+| GET | `/api/search?q=…&limit=30&all=0` | `{ live:[Channel], vod:[Movie], series:[Series] }`. Ignores diacritics (`skargard` finds "Skärgård") and spaces (`svt1` finds "SVT 1"), and matches the start of words. A movie in several categories is listed once. Without `all`, visible categories are searched (+ favourites for live); `all=1` searches everything. |
 | GET | `/api/img?u=URL&w=WIDTH` | An image through the hub's disk cache (≤ 800 MB, oldest removed first). |
 | GET/HEAD | `/api/stream?u=URL` | A movie or episode through the hub: the same bytes as from the provider (Range, 206), one upstream request per request from the TV, closed when the TV closes. `u` must belong to a playlist's server. For `.mkv`, the text tracks are read out of the byte stream on the way. |
 | GET | `/api/wallpapers` | `{ sets:[{ id, title, detail, count, updatedAt, error, loading }] }` – the wallpaper collections (`space`, `earth`, `nature`, `featured`, `bing`, `photos`); `title`, `detail` and `error` are in the request's language. The first time, the response waits up to 6 s for the lists to be fetched. |
@@ -183,7 +187,8 @@ Progress = { id, kind: 'vod'|'episode', seriesId?, title, subtitle, poster, back
 | POST | `/api/tv/favorites/move` `{ id, delta }` | `{ rev }` |
 | POST | `/api/tv/categories/move` `{ kind:'live'\|'vod'\|'series', id, delta }` | `{ rev }` (moves among the *visible* ones) |
 | POST | `/api/tv/categories/hide` `{ kind, id }` | `{ rev }` |
-| POST | `/api/tv/progress` `{ id, kind, seriesId?, position, duration }` | `{ ok, finished?, ignored? }`. ≥ 95 % = finished (removed; for episodes the next one is queued). Under 10 s is not saved. |
+| POST | `/api/tv/categories/kids` `{ kind:'vod'\|'series', id, kids }` | `{ rev }` (moves a category to or from Kids) |
+| POST | `/api/tv/progress` `{ id, kind, seriesId?, position, duration, removed? }` | `{ ok, finished?, ignored? }`. ≥ 95 % = finished (removed, remembered as watched; for episodes the next one is queued). `removed: true` = the user took it out of Continue watching: not counted as watched. Under 10 s is not saved. |
 
 ### Admin endpoints (web admin)
 
@@ -195,8 +200,8 @@ Progress = { id, kind: 'vod'|'episode', seriesId?, title, subtitle, poster, back
 | POST | `/api/admin/playlists/:id/refresh` | fetch the catalogue again now |
 | POST | `/api/admin/refresh` | fetch all active playlists again |
 | POST | `/api/admin/playlists/test` | test without saving → `{ ok, info \| error }` (with `id` and an empty password, the saved one is used) |
-| GET | `/api/admin/categories?kind=live\|vod\|series` | all categories `{ id, name, count, visible, playlistId, playlistName }` in the user's order |
-| PUT | `/api/admin/categories?kind=…` | `{ order?:[id], visible?:[id] }` (what is sent replaces the old) |
+| GET | `/api/admin/categories?kind=live\|vod\|series` | all categories `{ id, name, count, visible, kids, playlistId, playlistName }` in the user's order |
+| PUT | `/api/admin/categories?kind=…` | `{ order?:[id], visible?:[id], kids?:{ ID: bool } }` (`order` and `visible` replace the old lists; `kids` only changes the ids sent) |
 | GET | `/api/admin/channels?category=ID\|favorites&q=…&offset&limit` | `{ total, items:[Channel & { favorite, categoryName, categoryVisible }] }`; `q` searches all channels |
 | GET/PUT | `/api/admin/favorites` | `{ items }` (missing channels as `{ id, missing:true }`) / `{ ids:[id] }` (ordered list) |
 | GET | `/api/admin/search?q=…&all=1` | like `/api/search` |
@@ -213,6 +218,25 @@ The first time a playlist is loaded, only categories that look Swedish/Nordic ar
 series). Categories that appear later stay hidden until you turn them on. This does not depend on the
 hub's language.
 
+### The media library (`hub/lib/library.mjs`)
+
+Built from the visible movie and series categories, in memory (about 50 ms for 240,000 titles on a
+computer), so it survives a change of provider: nothing depends on how a provider names things except the
+guess of which categories are for children (`isKidsName`, in several languages), which the user can
+change per category (`curation.<kind>.kids`).
+
+* The same title in several categories is one *work* with `copies`. It is recognised by its TMDB number,
+  or by title + year without the codes providers add ("4K-SC - ", "(SE)", "[4K]"; `matchTitle`).
+* A work belongs to Kids if one of its copies is in a children's category, and is then left out of Movies
+  and Series. Titles that TMDB rates 15 or older are never shown on the library's shelves in Kids. The
+  provider's own categories are shown as they are.
+* With a TMDB key, details (genres, age limit, collection, popularity) are looked up in the background:
+  children's titles first, then the newest. One title takes two or three calls with a pause between, so a
+  large catalogue takes hours the first time. The result is kept in `library.json` and works at once
+  after a restart. The provider is never asked.
+* Without a key, or before the lookups are done, the shelves are built from what the provider sends
+  (year, rating, date added).
+
 ### Storage
 
 `hub/data/` (git-ignored; in the LXC `/var/lib/g3hub`): `config.json` (playlists, selection, favourites,
@@ -220,7 +244,8 @@ settings, `rev`; `config.json.1` = a copy at most an hour old, used if `config.j
 `progress.json`, `runtime.json` (provider pauses and fetches in progress – survives a restart),
 `cache/<playlistId>.json` (normalised catalogue), `cache/<playlistId>.epg.json` (guide),
 `cache/info/` (detail pages, stale-while-revalidate), `cache/wallpapers/` (the wallpaper and aerial
-lists), `tmdb.json` (at most 20,000 lookups), `img/`.
+lists), `tmdb.json` (at most 20,000 lookups), `library.json` (what the media library knows from TMDB and
+today's lists), `watched.json` (finished movies and episodes), `img/`.
 
 ### Operations
 
@@ -229,7 +254,7 @@ systemd service `g3hub`; the same script updates). `hub/deploy/proxmox-create-lx
 Proxmox host and creates the container. From the computer: `hub/deploy/update.sh` (`--create`, `--pve` or
 directly to the container). Step by step: [hub/README.md](../hub/README.md). Locally: `npm run hub` (data
 in `build/hub-data`), or `npm run dev`, which starts a hub with demo data on the dev port + 707. Tests:
-`node hub/test/smoke.mjs`, `node hub/test/bench.mjs`.
+`node hub/test/smoke.mjs`, `node hub/test/library.mjs`, `node hub/test/bench.mjs`.
 
 ---
 
@@ -242,7 +267,8 @@ address is set, otherwise Direct).
 IPTV.source            // the active backend (hub or direct), same methods as the hub's TV API:
   .bootstrap() .channels(catId) .epg(ids) .guide(id) .vodList(q) .vodInfo(id) .seriesList(q)
   .seriesInfo(id) .search(q) .toggleFavorite(id) .toggleMediaFavorite(kind, id) .moveFavorite(id, d)
-  .moveCategory(kind, id, d) .hideCategory(kind, id) .progress(p) .img(url, w)
+  .moveCategory(kind, id, d) .hideCategory(kind, id) .setKidsCategory(kind, id, on) .progress(p) .img(url, w)
+  .libraryHome(section) .libraryBrowse(q) .libraryMore(kind, id) .libraryRandom(section, q)   // the hub, see caps.library
 
 // Public API used by the home screen and widgets (stable contract):
 IPTV.ready                 // Promise that resolves when bootstrap has loaded (or failed)
@@ -250,7 +276,7 @@ IPTV.configured()          // bool
 IPTV.favorites()           // [Channel] (synchronous, last known)
 IPTV.continueWatching()    // [Progress]
 IPTV.onChange(fn)          // fn(reason) on a new bootstrap or favourite change
-IPTV.open(params)          // open the TV view: { tab:'live'|'movies'|'series'|'search', channel?, fullscreen?, item? }
+IPTV.open(params)          // open the TV view: { tab:'live'|'guide'|'movies'|'series'|'kids'|'search', channel?, fullscreen?, item? }
 IPTV.openItem(progress)    // continue watching a movie or episode
 IPTV.preview.start(ch) / IPTV.preview.stop()   // silent preview behind the home screen
 IPTV.epg.nowNext(ch)       // { now, next } | { pending: true } (cached; triggers a fetch)
@@ -270,7 +296,18 @@ IPTV.tracks.style() / .setStyle({ size, position }) / .setSync(sec) / .lift(bool
 IPTV.tracks.debug()        // the latest umsmediainfo events and commands (npm run tv -- eval)
 IPTV.screenOff()           // turn the screen off, the sound continues
 IPTV.ui.openSettings()     // the TV app's settings (the gear in the tab row)
+
+// Movies, Series and Kids:
+IPTV.hasLibrary()          // the hub has the media library (bootstrap caps.library)
+IPTV.hasKids()             // there is something to show under Kids (otherwise the tab is hidden)
+IPTV.library.open({ title, query, kind, kids })   // the grid (js/iptv/library.js)
+IPTV.media.surprise(section, query)               // a suggestion at random
 ```
+
+**Movies, Series and Kids** (`js/iptv/media.js`) are three of the same view. At the top are Continue watching,
+favourites and the library's shelves, below them one shelf per category with *Show all* last. With an older
+hub or in Direct mode there are no library shelves, and the grid can only sort. When the shelves are rebuilt
+under you (a first favourite, a moved category), the focus stays on the same shelf and title.
 
 **The player (v3.2).** Movies and episodes are started with `mediaOption` (see "Video" above). If that
 doesn't work for a stream, the next attempt uses a plain `video.src`; if it happens twice, `video.src` is
@@ -442,7 +479,8 @@ change → first video frame per format (`live m3u8`, `live ts`, `vod mp4` …),
 the number of DOM elements. `--reload` measures a reload, `--json` gives the raw data, `--clear` resets
 the channel changes.
 
-**Tests:** `npm test` = the translation check (`scripts/i18n-check.mjs`, §7) + the hub's smoke test +
+**Tests:** `npm test` = the translation check (`scripts/i18n-check.mjs`, §7) + the hub's smoke test + the
+media library (`hub/test/library.mjs`, with a TMDB of its own) +
 the stream proxy and subtitle extraction (`hub/test/subs.mjs`: an .mkv built with ffmpeg, a fake provider
 with redirects and Range) + the wallpapers and aerial videos (`hub/test/wallpapers.mjs`: the sources'
 parsers against small samples, disk cache, selection, the video proxy against a fake video server;

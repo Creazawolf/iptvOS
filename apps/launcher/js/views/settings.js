@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '3.4.0';
+  const VERSION = '3.5.0';
   const el = document.querySelector('[data-view="settings"]');
   const esc = UI.esc;
 

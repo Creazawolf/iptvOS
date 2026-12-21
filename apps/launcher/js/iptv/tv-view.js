@@ -41,6 +41,7 @@
     { id: 'guide', label: tr('tv.tabs.guide') },
     { id: 'movies', label: tr('tv.tabs.movies') },
     { id: 'series', label: tr('tv.tabs.series') },
+    { id: 'kids', label: tr('tv.tabs.kids') },
     { id: 'search', label: tr('tv.tabs.search'), icon: 'search' }
   ];
   // Fixed strings on hot paths (rows, banner): the language only changes on restart.
@@ -68,6 +69,7 @@
         '<section class="tv-pane-wrap" data-pane="guide" hidden></section>' +
         '<section class="tv-pane-wrap" data-pane="movies" hidden></section>' +
         '<section class="tv-pane-wrap" data-pane="series" hidden></section>' +
+        '<section class="tv-pane-wrap" data-pane="kids" hidden></section>' +
         '<section class="tv-pane-wrap" data-pane="search" hidden></section>' +
       '</div>' +
     '</div>' +
@@ -112,6 +114,21 @@
     }
     if (tabs[name].show) tabs[name].show(params || {}, changed);
   }
+
+  // Kids is only there when some category belongs to it (see IPTV.hasKids).
+  function syncTabs() {
+    const btn = tabBtn('kids');
+    const on = IPTV.hasKids();
+    if (btn.hidden === !on) return;
+    btn.hidden = !on;
+    if (!on && tab === 'kids') {
+      const had = Nav.current() === btn;
+      setTab('movies');
+      if (had) focusTabs();
+    }
+  }
+  tabBtn('kids').hidden = !IPTV.hasKids();
+  IPTV.onChange(syncTabs);
 
   function enterTab() {
     const t = tabs[tab];
@@ -409,6 +426,9 @@
     const isPlaying = (ch) => P.kind() === 'live' && sameCh(P.current(), ch) && P.mode() !== 'preview' && P.state() !== 'error';
     const nowHtml = (nn) => (nn && nn.now ? esc(nn.now.title) : nn ? '<span class="tv-dim">' + NO_GUIDE + '</span>' : '&nbsp;');
 
+    // Without a programme the name gets both lines (event channels have the whole match in the name).
+    const noGuide = (ch) => { const nn = E.peek(ch); return !!nn && !nn.now; };
+
     // The row is built once; after that only what can change is patched (playing, favourite, programme now) –
     // the logo and the rest are left alone (no new <img> per key press or clock tick).
     function rowHtml(ch) {
@@ -432,7 +452,7 @@
     function makeRow(i) {
       const b = document.createElement('button');
       const ch = S.list[i];
-      b.className = 'tv-row' + (isPlaying(ch) ? ' is-playing' : '');
+      b.className = 'tv-row' + (isPlaying(ch) ? ' is-playing' : '') + (noGuide(ch) ? ' is-noguide' : '');
       b.setAttribute('data-focusable', '');
       b.setAttribute('data-i', String(i));
       b.style.transform = 'translate3d(0,' + i * ROW_H + 'px,0)';
@@ -446,6 +466,7 @@
       const ch = S.list[i];
       if (!r || !ch) return;
       r.classList.toggle('is-playing', isPlaying(ch));
+      r.classList.toggle('is-noguide', noGuide(ch));
       const fav = r.querySelector('.tv-row-fav');
       const isFav = IPTV.isFavorite(ch.id);
       if (fav && fav.hidden === isFav) fav.hidden = !isFav;
@@ -1574,10 +1595,11 @@
     }
     fromHome = false;
     if (params.item && IPTV.media) {
-      const name = params.item.kind === 'vod' || params.item.kind === 'movie' ? 'movies' : 'series';
+      const film = params.item.kind === 'vod' || params.item.kind === 'movie';
+      const name = IPTV.hasKids() && IPTV.isKidsItem(film ? 'vod' : 'series', params.item) ? 'kids' : film ? 'movies' : 'series';
       setTab(name);
       if (params.play) IPTV.media.resume(params.item, { fromHome: backToHome() });
-      else IPTV.media.openDetail(params.item.kind === 'episode' ? 'series' : name === 'movies' ? 'vod' : 'series',
+      else IPTV.media.openDetail(params.item.kind === 'episode' ? 'series' : film ? 'vod' : 'series',
         params.item.kind === 'episode' && params.item.seriesId ? { id: params.item.seriesId, title: params.item.seriesTitle } : params.item, { fromHome: backToHome() });
       return;
     }

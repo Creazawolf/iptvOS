@@ -6,7 +6,7 @@ IPTV-hubben för launchern. Den körs på din Proxmox-server (eller vilken dator
 
 - **Hämtar dina spellistor** (Xtream Codes eller M3U) och sparar en kopia, så att TV:n startar snabbt även när leverantören är seg.
 - **Kommer ihåg ditt urval:** vilka kategorier som syns, i vilken ordning, och vilka favoritkanaler du har. Av 22 000 kanaler laddar TV:n bara ner de du valt.
-- **Filmer och serier** med omslag och handling, och "Fortsätt titta" som följer med mellan tittningar. Med en TMDB-nyckel fyller hubben i omslag som saknas.
+- **Filmer och serier** med omslag och handling, och "Fortsätt titta" som följer med mellan tittningar. Med en TMDB-nyckel fyller hubben i omslag som saknas och lägger till det som är populärt just nu, genrer, filmserier, åldersgränser för Barn och "Mer som den här".
 - **Snabb sökning** i allt, även utan å, ä och ö ("skargard" hittar "Skärgård").
 - **Webbadmin** som fungerar från mobilen. Ändringar syns direkt på TV:n, och det du stjärnmärker på TV:n syns direkt i webbadmin.
 - **Svenska och engelska** på TV:n, i webbadmin och i hubbens egna meddelanden. Se [Språk](#språk).
@@ -72,13 +72,13 @@ En ny hubb startar på engelska. En hubb som fanns innan inställningen kom till
 2. **Live-kategorier:** från början visas bara kategorier som ser svenska eller nordiska ut (finns inga, de fem första). Filtrera på t.ex. "sport" eller ett landsprefix ("UK", "SE"), slå på det du vill ha och dra kategorierna i den ordning du vill se dem på TV:n. *Dölj allt* nollställer urvalet.
 3. **Kanaler:** sök bland alla kanaler och stjärnmärk dina favoriter. De hamnar överst i TV-guiden och på hemskärmen.
 4. **Favoriter:** dra för att ändra ordningen.
-5. **Filmer och Serier:** välj vilka kategorier som blir rader i TV-appen.
+5. **Filmer och Serier:** välj vilka kategorier som blir rader i TV-appen och vilka av dem som hör till Barn (de känns igen på namnet; klicka på *Barn* för att ändra).
 6. **Inställningar:**
    - **Namn:** visas på TV:n.
    - **Uppdatera listor:** hur ofta listorna hämtas om.
    - **Bildproxy:** om bilderna ska gå via hubben.
    - **Språk:** se [Språk](#språk).
-   - **TMDB API-nyckel:** valfri, gratis på [themoviedb.org](https://www.themoviedb.org/settings/api). **Språk för TMDB:** tomt följer hubbens språk.
+   - **TMDB API-nyckel:** valfri, gratis på [themoviedb.org](https://www.themoviedb.org/settings/api). Första gången slår hubben upp alla synliga titlar i bakgrunden, barnens först. Det kan ta några timmar för en stor spellista, och bara TMDB får frågor, aldrig din leverantör. *Om hubben* visar hur långt den har kommit. **Språk för TMDB:** tomt följer hubbens språk.
    - **Admin-token:** ett lösenord för webbadmin.
    - **TV-token:** om TV:n ska behöva en nyckel.
    - **Säkerhetskopia:** *Ladda ner* sparar spellistor (med lösenord), urval, favoriter, inställningar och Fortsätt titta i en fil. *Återställ…* läser in en sådan fil; kanaler och bilder hämtas sedan om. Nuvarande admin- och TV-token behålls.

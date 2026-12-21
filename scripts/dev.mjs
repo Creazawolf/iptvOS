@@ -106,7 +106,10 @@ function startHub() {
   const dataDir = join(ROOT, 'build', `hub-data-${port}`);
   // --demo-wallpapers: wallpapers and aerial videos from mock data (the tests should not need the internet).
   hub = spawn(process.execPath, [server, '--port', String(hubPort), '--data', dataDir,
-    '--seed-demo', `http://localhost:${port}/__xtream`].concat(args.includes('--demo-wallpapers') ? ['--demo-wallpapers', `http://localhost:${port}`] : []),
+    '--seed-demo', `http://localhost:${port}/__xtream`].concat(args.includes('--demo-wallpapers') ? ['--demo-wallpapers', `http://localhost:${port}`] : [])
+    // Genres, popularity and collections for the demo provider's titles (mock TMDB, no key needed). 127.0.0.1: another
+    // host than the provider's, whose calls the hub holds back.
+    .concat(mocks && mocks.handleTmdb ? ['--demo-tmdb', `http://127.0.0.1:${port}/__tmdb`] : []),
   { stdio: ['ignore', 'pipe', 'pipe'] });
   const prefix = (chunk) => chunk.toString().split('\n').filter(Boolean).map((l) => '  [hub] ' + l).join('\n') + '\n';
   hub.stdout.on('data', (c) => process.stdout.write(prefix(c)));
@@ -136,6 +139,7 @@ createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
   if (url.pathname === '/__proxy') return proxy(req, res, url);
+  if (url.pathname.startsWith('/__tmdb/') && mocks && mocks.handleTmdb && mocks.handleTmdb(req, res, url)) return;
   if (url.pathname.startsWith('/__xtream/') && mocks && mocks.handleXtream) {
     if (await mocks.handleXtream(req, res, url)) return;
   }

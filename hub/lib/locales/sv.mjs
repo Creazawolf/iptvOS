@@ -10,6 +10,7 @@ export default {
     badAdminToken: 'Fel eller saknad admin-token',
     badToken: 'Fel eller saknad token',
     badKind: 'kind måste vara live, vod eller series',
+    badSection: 'section måste vara movies, series eller kids',
     missingCategory: 'category saknas',
     missingId: 'id saknas',
     missingIds: 'ids saknas',

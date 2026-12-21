@@ -121,7 +121,7 @@
     const now = nn && nn.now;
     return '<span class="chl-num tabular">' + (ch.num != null ? ch.num : '') + '</span>' +
       '<span class="chl-logo">' + u.logo(ch, '', 160) + '</span>' +
-      '<span class="chl-txt"><b>' + esc(ch.name) + (IPTV.isFavorite(ch.id) ? ' <em>★</em>' : '') + '</b>' +
+      '<span class="chl-txt' + (nn && !now && !nn.pending ? ' is-noguide' : '') + '"><b>' + esc(ch.name) + (IPTV.isFavorite(ch.id) ? ' <em>★</em>' : '') + '</b>' +
         '<small>' + (now ? esc(now.title) : nn && nn.pending ? '' : NO_GUIDE) + '</small>' +
         (now ? '<span class="progress"><i style="--p:' + Math.round(E.progress(now) * 100) + '%"></i></span>' : '') +
       '</span>' +

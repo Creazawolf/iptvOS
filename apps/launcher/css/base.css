@@ -682,6 +682,15 @@ body.lite .sheet {
 }
 .sheet-stacked .btn-detail { font-size: 21px; line-height: 1.3; white-space: normal; }
 
+/* Many short choices: three columns. */
+.sheet-grid { width: 1240px; }
+.sheet-grid .sheet-items { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; }
+.sheet-grid .sheet-items .btn { height: 72px; padding: 0 24px; font-size: 25px; gap: 10px; }
+
+/* The current choice. */
+.sheet-items .btn.is-selected { background: var(--fill-2); }
+.sheet-items .btn.is-selected.is-focused { background: var(--plate); }
+
 .sheet-row {
   display: flex;
   justify-content: center;

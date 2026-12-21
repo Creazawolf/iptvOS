@@ -46,6 +46,8 @@
       t = t.slice(0, m.index).trim();
     }
     t = t.replace(/^[A-Z]{2,3}\s*[|:-]\s+/, '');
+    // Quality/source codes: "4K-SC - ", "D+ - " (the same rule as hub/lib/util.mjs).
+    t = t.replace(/^(?=[A-Z0-9+-]*[A-Z])(?=[A-Z0-9+-]*[0-9+-])[A-Z0-9+]{2,4}(?:-[A-Z0-9+]{2,4})?\s+-\s+/, '');
     return { title: t || String(name || ''), year: y || null };
   }
 
@@ -56,6 +58,10 @@
     const mm = /(\d+)\s*min/i.exec(String(str || ''));
     return mm ? +mm[1] * 60 : 0;
   }
+
+  // Does the category look like it is for children? (The same guess as the hub's, hub/lib/util.mjs – used in direct
+  // mode and with an older hub.)
+  const KIDS_NAME = /(?<!\p{L})(kids?|barn(?!\s+find)\p{L}*|børn\p{L}*|child(?:ren)?|junior|family(?!\s+guy)|familj\p{L}*|familie\p{L}*|cartoons?|tecknat|nickelodeon|nick\s+jr|disney\s+jr|cbeebies|toddlers?|kinder\p{L}*|enfants?|jeunesse|niños|infantil\p{L}*|bambini|dzieci\p{L}*|bajki|lapset|lasten|çocuk\p{L}*)(?!\p{L})/iu;
 
   const firstOf = (v) => (Array.isArray(v) ? v[0] || '' : v || '');
 
@@ -214,6 +220,12 @@
       moveFavorite: (id, delta) => post('/api/tv/favorites/move', { id, delta }),
       moveCategory: (kind, id, delta) => post('/api/tv/categories/move', { kind, id, delta }),
       hideCategory: (kind, id) => post('/api/tv/categories/hide', { kind, id }),
+      setKids: (kind, id, kids) => post('/api/tv/categories/kids', { kind, id, kids }),
+      // The media library (hub/lib/library.mjs), only if caps.library.
+      libraryHome: (section) => get('/api/library/home', { section }, { timeout: 12000 }),
+      libraryBrowse: (q) => get('/api/library/browse', q, { timeout: 12000 }),
+      libraryMore: (kind, id) => get('/api/library/more', { kind, id }, { timeout: 12000 }),
+      libraryRandom: (q) => get('/api/library/random', q).then((r) => (r && r.item) || null),
       progress: (p) => post('/api/tv/progress', p),
       epgSearch: (q, limit) => get('/api/epg/search', { q, limit: limit || 40 }, { timeout: 12000 }).then((r) => (r && r.items) || []),
       catchup: (ch, prog) => get('/api/live/catchup', { id: ch.id, start: prog.start, end: prog.end }).then((r) => r.url),
@@ -562,11 +574,14 @@
       const limit = (opts && opts.limit) || 30;
       if (!f) return Promise.resolve({ live: [], vod: [], series: [] });
       const words = f.split(' ');
+      // Spaces do not matter ("svt1" = "SVT 1"): the query with an optional space between every character.
+      const chars = f.replace(/[^\p{L}\p{N}]/gu, '');
+      const loose = chars.length < 3 ? null : new RegExp('(^|[^\\p{L}\\p{N}])' + chars.split('').join(' ?'), 'u');
       const score = (x, name) => {
         // Folded names are computed once per item (the lists can have 100,000 items).
         let n = folded.get(x);
         if (n == null) { n = fold(name); folded.set(x, n); }
-        if (!words.every((w) => n.indexOf(w) >= 0)) return -1;
+        if (!words.every((w) => n.indexOf(w) >= 0)) return loose && loose.test(n) ? 2 : -1;
         if (n === f) return 0;
         if (n.indexOf(f) === 0) return 1;
         if ((' ' + n).indexOf(' ' + words[0]) >= 0) return 2;
@@ -645,6 +660,12 @@
       return Promise.resolve({ rev: L('rev') });
     }
 
+    function setKids(kind, id, kids) {
+      setL('catKids.' + kind, Object.assign({}, L('catKids.' + kind) || {}, { [id]: !!kids }));
+      bump();
+      return Promise.resolve({ rev: L('rev') });
+    }
+
     // All categories (including hidden ones) – for the settings page in direct mode.
     function allCategories(kind) {
       const hidden = L('catHidden.' + kind) || [];
@@ -661,7 +682,7 @@
 
     function progress(p) {
       const list = (L('progress') || []).filter((x) => String(x.id) !== String(p.id));
-      if (!(p.duration && p.position / p.duration >= 0.95)) list.unshift(Object.assign({}, p, { updated: Date.now() }));
+      if (!p.removed && !(p.duration && p.position / p.duration >= 0.95)) list.unshift(Object.assign({}, p, { updated: Date.now() }));
       setL('progress', list.slice(0, 40));
       return Promise.resolve({ ok: true });
     }
@@ -698,7 +719,7 @@
       epgSearch: () => Promise.resolve([]),
       catchup,
       bootstrap, channels, epg, guide, grid, vodList, vodInfo, seriesList, seriesInfo, search,
-      toggleFavorite, toggleMediaFavorite, moveFavorite, moveCategory, hideCategory, progress, allCategories, setHidden, clear,
+      toggleFavorite, toggleMediaFavorite, moveFavorite, moveCategory, hideCategory, setKids, kidsChoice: (kind) => L('catKids.' + kind) || {}, progress, allCategories, setHidden, clear,
       img: (url) => url || ''
     };
   })();
@@ -985,6 +1006,7 @@
     const i = list.findIndex((x) => String(x.id) === String(item.id));
     const adding = i < 0;
     const slim = { id: item.id, title: item.title, year: item.year || null, poster: item.poster || '', backdrop: item.backdrop || '', rating: item.rating || null, categoryId: item.categoryId || null };
+    if (item.kids != null) slim.kids = !!item.kids;
     if (adding) list.unshift(slim); else list.splice(i, 1);
     S.boot[kind].favorites = list;
     touched();
@@ -1004,6 +1026,51 @@
   // --- Categories -----------------------------------------------------------------------------
 
   const categories = (kind) => (S.boot && S.boot[kind] ? S.boot[kind].categories.slice() : []);
+
+  // --- Kids: which categories (and through them which titles) belong to the Kids section ----------
+  // The hub says so for every category; in direct mode and with an older hub it is your own choice on the TV or a
+  // guess from the name.
+
+  function isKidsCategory(kind, c) {
+    if (!c) return false;
+    if (c.kids != null) return !!c.kids;
+    const own = active().kidsChoice ? active().kidsChoice(kind)[c.id] : null;
+    return own != null ? !!own : KIDS_NAME.test(c.name);
+  }
+
+  // section: true = children's categories, false = the others.
+  const sectionCategories = (kind, kids) => categories(kind).filter((c) => isKidsCategory(kind, c) === kids);
+  const hasKids = () => sectionCategories('vod', true).length + sectionCategories('series', true).length > 0;
+
+  // A film, a series, an episode or a row in Continue watching.
+  const kidsSeen = {}; // id -> true/false for titles we know the category of (direct mode: Continue watching has none)
+  function isKidsItem(kind, it) {
+    if (!it) return false;
+    if (it.kids != null) return !!it.kids;
+    const series = kind === 'series' || it.kind === 'episode';
+    const id = it.kind === 'episode' ? it.seriesId : it.id;
+    if (it.categoryId) {
+      const c = categories(series ? 'series' : 'vod').find((x) => String(x.id) === String(it.categoryId));
+      return isKidsCategory(series ? 'series' : 'vod', c);
+    }
+    return !!kidsSeen[id];
+  }
+  const rememberKids = (id, on) => { if (id != null) kidsSeen[id] = !!on; };
+
+  function setKidsCategory(kind, id, on) {
+    const list = categories(kind);
+    S.boot[kind].categories = list.map((c) => (String(c.id) === String(id) ? Object.assign({}, c, { kids: !!on }) : c));
+    touched();
+    IPTV.emit('change', 'categories');
+    return active().setKids(kind, id, on).then(() => { load('categories'); return true; }, (err) => {
+      UI.toast(tr('source.hideCategoryFailed', { error: err.message }), 5000);
+      load('categories');
+      return false;
+    });
+  }
+
+  // The hub's media library (shelves, genres, versions of a title).
+  const hasLibrary = () => mode() === 'hub' && !!(S.boot && S.boot.caps && S.boot.caps.library);
 
   function moveCategory(kind, id, delta) {
     const list = categories(kind);
@@ -1090,7 +1157,8 @@
     const final = !!(opts && opts.final);
     rememberPosition(p, final);
     if (!S.boot) return Promise.resolve();
-    const done = p.duration > 0 && p.position / p.duration >= 0.95;
+    const removed = !!(opts && opts.removed);
+    const done = removed || (p.duration > 0 && p.position / p.duration >= 0.95);
     const before = continueWatching().map((x) => x.id).join('|');
     let list = continueWatching().filter((x) => String(x.id) !== String(p.id));
     // An episode replaces earlier episodes of the same series.
@@ -1108,6 +1176,9 @@
       title: p.title || '', poster: p.poster || '', backdrop: p.backdrop || '',
       season: p.season || null, episode: p.episode || null, seriesTitle: p.seriesTitle || ''
     };
+    if (p.kids != null) body.kids = !!p.kids;
+    // Taken off the shelf by hand: not watched to the end, and no next episode.
+    if (removed) body.removed = true;
     return active().progress(body).catch((e) => console.warn('[iptv] progress', e && e.message));
   }
 
@@ -1183,7 +1254,8 @@
 
   // The source the TV view and search use. The methods delegate to the active mode.
   const source = {};
-  ['epg', 'guide', 'grid', 'vodList', 'vodInfo', 'seriesList', 'seriesInfo', 'search', 'progress', 'epgSearch', 'catchup'].forEach((m) => {
+  ['epg', 'guide', 'grid', 'vodList', 'vodInfo', 'seriesList', 'seriesInfo', 'search', 'progress', 'epgSearch', 'catchup',
+    'libraryHome', 'libraryBrowse', 'libraryMore', 'libraryRandom'].forEach((m) => {
     source[m] = function () { const a = active(); return a[m].apply(a, arguments); };
   });
 
@@ -1228,6 +1300,12 @@
   IPTV.moveFavorite = moveFavorite;
   IPTV.moveCategory = moveCategory;
   IPTV.hideCategory = hideCategory;
+  IPTV.sectionCategories = sectionCategories;
+  IPTV.hasKids = hasKids;
+  IPTV.isKidsItem = isKidsItem;
+  IPTV.rememberKids = rememberKids;
+  IPTV.setKidsCategory = setKidsCategory;
+  IPTV.hasLibrary = hasLibrary;
   IPTV.continueWatching = continueWatching;
   IPTV.progressFor = progressFor;
   IPTV.mediaFavorites = mediaFavorites;

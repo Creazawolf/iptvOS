@@ -11,8 +11,10 @@ const DAY = 86400e3;
 const MAX_ENTRIES = 20000; // tmdb.json must not grow without limit – the oldest lookups are dropped first
 
 export class Tmdb {
-  constructor(store, dataDir) {
+  // base: another address for the API (the demo provider's, for development and tests – needs no key).
+  constructor(store, dataDir, { base = '' } = {}) {
     this.store = store;
+    this.base = base;
     this.file = join(dataDir, 'tmdb.json');
     this.cache = {};
     if (existsSync(this.file)) {
@@ -28,7 +30,7 @@ export class Tmdb {
   }
 
   get enabled() {
-    return !!this.store.settings.tmdbKey;
+    return !!(this.base || this.store.settings.tmdbKey);
   }
 
   peek(kind, title, year, tmdbId) {
@@ -59,8 +61,7 @@ export class Tmdb {
 
   async fetch(kind, title, year, tmdbId, timeout) {
     const type = kind === 'series' ? 'tv' : 'movie';
-    // Set in the admin, or from the hub's language (sv-SE / en-US).
-    const lang = this.store.settings.tmdbLanguage || regionOf(this.store.settings.language);
+    const lang = this.lang();
     let item = null;
     if (tmdbId && /^\d+$/.test(tmdbId)) {
       try {
@@ -100,14 +101,19 @@ export class Tmdb {
     };
   }
 
+  // Set in the admin, or from the hub's language (sv-SE / en-US).
+  lang() {
+    return this.store.settings.tmdbLanguage || regionOf(this.store.settings.language);
+  }
+
   async get(path, params, timeout) {
-    const keyStr = this.store.settings.tmdbKey.trim();
+    const keyStr = String(this.store.settings.tmdbKey || '').trim();
     const q = new URLSearchParams(params);
     const headers = { Accept: 'application/json' };
     // A v4 token (long JWT) is sent as Bearer, a v3 key as api_key.
     if (keyStr.length > 40) headers.Authorization = 'Bearer ' + keyStr;
-    else q.set('api_key', keyStr);
-    return fetchJson(`https://api.themoviedb.org/3${path}?${q}`, { timeout, headers, userAgent: 'G3Hub/1.0' });
+    else if (keyStr) q.set('api_key', keyStr);
+    return fetchJson(`${this.base || 'https://api.themoviedb.org/3'}${path}?${q}`, { timeout, headers, userAgent: 'G3Hub/1.0' });
   }
 
   // Fill in missing covers in the background (for lists), at a calm pace.

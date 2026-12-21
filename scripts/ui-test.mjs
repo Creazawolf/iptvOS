@@ -75,6 +75,9 @@ try {
   const ev = (x) => page.eval(x);
   const press = async (name, wait = 150) => { const k = KEYS[name]; await page.key(k[0], k[0], k[1]); await sleep(wait); };
 
+  // For the report when a movie does not start.
+  const playerInfo = () => ev(`(() => { const v = IPTV.player.video; return IPTV.player.state() + ' · ready ' + v.readyState + ' · network ' + v.networkState + ' · ' + v.currentTime.toFixed(1) + ' s' + (v.paused ? ' · paused' : '') + (v.error ? ' · error ' + v.error.code : '') + (document.hidden ? ' · hidden' : ''); })()`);
+
   // --- Startup and home screen
   ok('the home screen is shown', await waitFor(() => ev(`document.querySelectorAll('#home-page [data-focusable]').length > 5`)));
   ok('IPTV loaded (favourites)', await waitFor(() => ev('IPTV.favorites().length > 0')));
@@ -213,6 +216,56 @@ try {
   await ev(`IPTV.ui.setTab('movies')`);
   ok('movies: shelves', await waitFor(() => ev(`document.querySelectorAll('[data-pane=movies] .md-shelf .poster[data-id]').length > 5`)));
 
+  // --- The media library: shelves from the hub, the grid with filters, "More like this", Kids
+  {
+    const pane = (tab) => `[data-pane=${tab}]`;
+    const focusIn = (sel) => ev(`!!(Nav.current() && Nav.current().closest('${sel}'))`);
+    await waitFor(async () => ((await (await fetch(`http://localhost:${HUB}/api/library/home?section=kids`)).json()).genres || []).length > 1, 20000);
+    await ev(`IPTV.ui.setTab('live')`);
+    await ev(`IPTV.reload()`);
+    await sleep(600);
+    await ev(`IPTV.open({ tab: 'movies' })`);
+    ok('library: Browse with genres', await waitFor(() => ev(`document.querySelectorAll('${pane('movies')} .md-link').length > 3`), 8000));
+    await ev('IPTV.ui.enterTab()');
+    await waitFor(() => focusIn('.md-shelf'), 4000);
+    const place = () => ev(`(() => { const s = Nav.current() && Nav.current().closest('.md-shelf'); return s ? s.querySelector('.shelf-title').textContent + ' @' + Math.round(s.getBoundingClientRect().top) : ''; })()`);
+    for (let i = 0; i < 3; i++) await press('down', 350);
+    await sleep(500);
+    const before = await place();
+    await press('yellow', 900);
+    ok('the first favourite: a new shelf, but you stay where you are', before && (await place()) === before && (await ev(`Nav.current().classList.contains('is-fav')`)), before + ' → ' + (await place()));
+    await press('yellow', 900);
+    await ev(`Nav.focus(document.querySelectorAll('${pane('movies')} .md-link')[1], { force: true })`);
+    await press('enter');
+    ok('"All movies" opens the grid', await waitFor(() => ev(`IPTV.library.isOpen() && !!Nav.current().closest('.lib-row')`), 6000));
+    for (let i = 0; i < 40 && +(await ev('Nav.current().dataset.i')) < 96; i++) await press('down', 90);
+    await sleep(500);
+    ok('the grid only holds the rows around the focus', await ev(`document.querySelectorAll('.lib-row').length <= 6 && +Nav.current().dataset.i === 96`), await ev(`document.querySelectorAll('.lib-row').length + ' rows, title ' + Nav.current().dataset.i`));
+    const total = await ev(`document.querySelector('.lib-count').textContent.replace(/\\D/g, '')`);
+    await ev(`Nav.focus(document.querySelector('.lib-pill[data-f=genre]'), { force: true })`);
+    await press('enter', 500);
+    await press('down', 200);
+    await press('enter', 900);
+    ok('filter on a genre: fewer titles, the focus stays on the filter', (await waitFor(async () => { const n = +(await ev(`document.querySelector('.lib-count').textContent.replace(/\\D/g, '')`)); return n > 0 && n < +total; }, 5000)) && (await focusIn('.lib-filters')), total + ' → ' + (await ev(`document.querySelector('.lib-count').textContent`)));
+    await press('down', 400);
+    await press('enter');
+    ok('details with "More like this"', await waitFor(() => ev(`!document.querySelector('.md-d-more').hidden && document.querySelectorAll('.md-d-more .poster').length > 0`), 8000));
+    const firstTitle = await ev(`document.querySelector('.md-d-title').textContent`);
+    await press('down', 400);
+    await press('enter');
+    await waitFor(() => ev(`document.querySelector('.md-d-title').textContent !== ${JSON.stringify(firstTitle)}`), 5000);
+    await press('back', 900);
+    ok('Back goes to the title you came from', (await ev(`document.querySelector('.md-d-title').textContent`)) === firstTitle);
+    await press('back', 600);
+    ok('… then to the grid', await focusIn('.lib-row'));
+    await press('back', 600);
+    ok('… then to the shelf', await focusIn('.md-shelf'));
+    await ev(`IPTV.ui.setTab('kids')`);
+    ok('Kids: its own shelves', await waitFor(() => ev(`document.querySelectorAll('${pane('kids')} .md-shelf .poster[data-id]').length > 5`), 8000));
+    const cats = (tab) => ev(`[...document.querySelectorAll('${pane(tab)} .md-shelf .shelf-title')].map((e) => e.firstChild.textContent).join('|')`);
+    ok('the children’s category is under Kids, not under Movies', /Barnfilmer/.test(await cats('kids')) && !/Barnfilmer/.test(await cats('movies')));
+  }
+
   // --- Continue watching from the home screen: Back stays in the TV app (the details page, then Movies)
   const movie = JSON.parse(await ev(`IPTV.source.vodList({ category: 'recent', limit: 1 }).then((r) => JSON.stringify(r.items[0] || null))`));
   if (movie) {
@@ -236,7 +289,7 @@ try {
     await ev(`IPTV.openItem(${JSON.stringify({ id: movie.id, kind: 'vod', title: movie.title, poster: movie.poster, position: 0, duration: 600 })})`);
     const tvPlaying = await waitFor(() => ev(`document.querySelector('.view-tv').getAttribute('data-screen') === 'vod' && IPTV.player.state() === 'playing'`), 15000);
     const mode = await ev('IPTV.player.sourceMode()');
-    ok('TV mode: the movie plays (with mediaOption, or without it if refused)', tvPlaying && (mode === 'option' || mode === 'plain'), 'source: ' + mode);
+    ok('TV mode: the movie plays (with mediaOption, or without it if refused)', tvPlaying && (mode === 'option' || mode === 'plain'), 'source: ' + mode + ' · ' + (await playerInfo()));
     await ev(`IPTV.player.video.dispatchEvent(new CustomEvent('umsmediainfo', { detail: JSON.stringify({ type: 'sourceInfo', mediaId: 'm1', info: { container: 'matroska', programInfo: [{
       audioTrackInfo: [{ language: 'eng', codec: 'eac3', channels: 6 }, { language: 'swe', codec: 'aac', channels: 2 }],
       subtitleTrackInfo: [{ language: 'eng' }, { language: 'swe' }, { language: 'fin' }],
@@ -276,7 +329,7 @@ try {
     await ev(`TV.isTV = true; IPTV.player.video.send = () => true; Store.set('player.subPref', 'last'); Store.set('player.subLang', 'off'); Store.set('player.sub', { size: 3, position: 0 });`);
     await ev(play);
     const started = await waitFor(() => ev(`IPTV.player.kind() === 'vod' && IPTV.player.state() === 'playing'`), 15000);
-    ok('mkv plays directly from the provider when no subtitles are preselected', started && !(await ev('IPTV.player.proxied()')), await ev('IPTV.player.video.currentSrc.slice(0, 60)'));
+    ok('mkv plays directly from the provider when no subtitles are preselected', started && !(await ev('IPTV.player.proxied()')), (await ev('IPTV.player.video.currentSrc.slice(0, 60)')) + ' · ' + (await playerInfo()));
     await ev(sourceInfo);
     await sleep(200);
     await ev('IPTV.tracks.selectText(0, true)');

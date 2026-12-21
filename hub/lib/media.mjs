@@ -272,7 +272,7 @@ export class Media {
     const cutoff = Date.now() - KEEP_DAYS * 86400e3;
     const seen = new Set();
     return Object.values(this.store.progress)
-      .filter((p) => p.updated > cutoff && this.catalog.playlistFor(p.id))
+      .filter((p) => p.updated > cutoff && !p.hidden && this.catalog.playlistFor(p.id))
       .sort((a, b) => b.updated - a.updated)
       .filter((p) => {
         // One row per series: the most recently watched episode.
@@ -303,7 +303,8 @@ export class Media {
     all.forEach(([k, p], i) => { if (i >= 3000 || p.updated < cutoff) this.store.setProgress(k, null); });
   }
 
-  async saveProgress({ id, kind, seriesId, position, duration: dur }) {
+  // removed: taken off Continue watching by hand (not watched to the end, and no next episode).
+  async saveProgress({ id, kind, seriesId, position, duration: dur, removed }) {
     if (!id || (kind !== 'vod' && kind !== 'episode')) throw new LocalError('errors.progressInput');
     const key = kind + ':' + id;
     position = Math.max(0, Number(position) || 0);
@@ -319,9 +320,24 @@ export class Media {
       }
     }
 
+    if (removed) {
+      this.store.setProgress(key, null);
+      // Older episodes of the series would otherwise take its place on the shelf: they keep their position but are
+      // left out until the series is watched again.
+      if (kind === 'episode' && seriesId) {
+        for (const [k, p] of Object.entries(this.store.progress)) {
+          if (p.seriesId === seriesId) this.store.setProgress(k, p.next ? null : { ...p, hidden: true });
+        }
+      }
+      this.notify();
+      return { ok: true, removed: true };
+    }
+
     const finished = dur && position / dur >= FINISHED;
     if (finished) {
       this.store.setProgress(key, null);
+      if (kind === 'vod') this.store.setWatched('vod', id);
+      else if (seriesId) this.store.setWatched('series', seriesId);
       if (kind === 'episode' && seriesId) await this.queueNextEpisode(seriesId, id);
       this.notify();
       return { ok: true, finished: true };

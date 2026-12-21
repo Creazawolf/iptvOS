@@ -6,7 +6,7 @@ The IPTV hub for the launcher. It runs on your Proxmox server (or any computer w
 
 - **Fetches your playlists** (Xtream Codes or M3U) and keeps a copy, so the TV starts quickly even when the provider is slow.
 - **Remembers your selection:** which categories are shown, in what order, and your favourite channels. Of 22,000 channels, the TV only downloads the ones you chose.
-- **Movies and series** with covers and plots, and "Continue watching" that carries over from one session to the next. With a TMDB key, the hub fills in missing covers.
+- **Movies and series** with covers and plots, and "Continue watching" that carries over from one session to the next. With a TMDB key, the hub fills in missing covers and adds what's popular right now, genres, movie collections, age limits for Kids and "More like this".
 - **Fast search** across everything, also without accents ("skargard" finds "Skärgård").
 - **A web admin** that works from your phone. Changes show up on the TV straight away, and what you star on the TV shows up in the web admin straight away.
 - **English and Swedish** on the TV, in the web admin and in the hub's own messages. See [Language](#language).
@@ -72,13 +72,13 @@ A new hub starts in English. A hub that already existed before the setting was a
 2. **Live categories:** at first, only categories that look Swedish or Nordic are shown (if there are none, the first five). Filter on, for example, "sport" or a country prefix ("UK", "SE"), turn on what you want and drag the categories into the order you want on the TV. *Hide everything* clears the selection.
 3. **Channels:** search all channels and star your favourites. They go to the top of the TV guide and onto the home screen.
 4. **Favourites:** drag to change the order.
-5. **Movies and Series:** choose which categories become rows in the TV app.
+5. **Movies and Series:** choose which categories become rows in the TV app, and which of them belong under Kids (they are recognised by name; click *Kids* to change one).
 6. **Settings:**
    - **Name:** shown on the TV.
    - **Refresh lists:** how often the lists are fetched again.
    - **Image proxy:** whether images go through the hub.
    - **Language:** see [Language](#language).
-   - **TMDB API key:** optional, free at [themoviedb.org](https://www.themoviedb.org/settings/api). **TMDB language:** empty follows the hub language.
+   - **TMDB API key:** optional, free at [themoviedb.org](https://www.themoviedb.org/settings/api). The first time, the hub looks up every visible title in the background, children's titles first. That can take a few hours for a large playlist, and only TMDB is asked, never your provider. *About the hub* shows how far it has come. **TMDB language:** empty follows the hub language.
    - **Admin token:** a password for the web admin.
    - **TV token:** if the TV should need a key.
    - **Backup:** *Download* saves playlists (with passwords), selections, favourites, settings and Continue watching in one file. *Restore…* reads such a file back; channels and images are then fetched again. The current admin and TV tokens are kept.

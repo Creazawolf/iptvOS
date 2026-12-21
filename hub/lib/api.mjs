@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import { hasSharp } from './images.mjs';
 import { HttpError, readBody, sendError, sendJson } from './http.mjs';
+import { SECTIONS } from './library.mjs';
 import { hubLang, isLang, langOf, msgOf, text } from './i18n.mjs';
 import { catchupUrl, testPlaylist } from './providers.mjs';
 import { search } from './search.mjs';
@@ -11,7 +12,7 @@ import { clamp, gateStatus, moveItem, VERSION } from './util.mjs';
 
 const IMAGE_FIELDS = ['logo', 'poster', 'backdrop', 'still'];
 
-export function createApi({ store, catalog, epg, media, images, tmdb, sse, streams, wallpapers, aerialProxy, dataDir, port, imgPort = () => 0 }) {
+export function createApi({ store, catalog, epg, media, images, tmdb, library, sse, streams, wallpapers, aerialProxy, dataDir, port, imgPort = () => 0 }) {
   const started = Date.now();
   let lastTv = null;
   const sortCache = new Map();
@@ -118,13 +119,14 @@ export function createApi({ store, catalog, epg, media, images, tmdb, sse, strea
       name: store.settings.name,
       version: VERSION,
       // What the hub can do: stream = films/episodes via /api/stream with subtitles on /api/subs.
-      caps: { stream: !!streams, wallpapers: !!wallpapers },
+      // library = /api/library/* (sections, shelves, genres) and kids on categories, favourites and Continue watching.
+      caps: { stream: !!streams, wallpapers: !!wallpapers, library: true },
       imgBase: imgBase(req),
       playlists: store.playlists.map((p) => ({ id: p.id, name: p.name, type: p.type, enabled: p.enabled, status: playlistStatus(p, lang) })),
       live: { categories: catalog.categories('live'), favorites: img(catalog.favoriteChannels()) },
       vod: { categories: catalog.categories('vod'), favorites: img(mediaFavs('vod')) },
       series: { categories: catalog.categories('series'), favorites: img(mediaFavs('series')) },
-      continue: img(media.continueList(lang)),
+      continue: img(media.continueList(lang)).map((p) => ({ ...p, kids: p.kind === 'episode' ? library.isKidsItem('series', p.seriesId) : library.isKidsItem('vod', p.id) })),
       positions: media.positions()
     };
   }
@@ -134,7 +136,7 @@ export function createApi({ store, catalog, epg, media, images, tmdb, sse, strea
     return store.mediaFavorites(kind).slice().reverse()
       .map((id) => catalog.entry(kind, id))
       .filter(Boolean)
-      .map((e) => e.o);
+      .map((e) => ({ ...e.o, kids: library.isKidsItem(kind, e.o.id) }));
   }
 
   function sortedList(kind, category, sort) {
@@ -323,7 +325,82 @@ export function createApi({ store, catalog, epg, media, images, tmdb, sse, strea
       all: url.searchParams.get('all') === '1'
     });
     const img = imgRewriter(req);
-    return { live: img(r.live), vod: img(r.vod), series: img(r.series) };
+    // The same film in several categories is one hit (the other versions are on its detail page).
+    const once = (kind, list) => {
+      const seen = new Set();
+      return list.filter((o) => {
+        const w = library.workOf(kind, o.id);
+        if (!w) return true;
+        if (seen.has(w)) return false;
+        seen.add(w);
+        return true;
+      });
+    };
+    return { live: img(r.live), vod: img(once('vod', r.vod)), series: img(once('series', r.series)) };
+  });
+
+  // --- The media library (see library.mjs) ----------------------------------------------------
+
+  const sectionParam = (url) => {
+    const s = url.searchParams.get('section');
+    if (!SECTIONS.includes(s)) throw new HttpError(400, 'errors.badSection');
+    return s;
+  };
+  const mediaKind = (v) => (v === 'vod' || v === 'series' ? v : '');
+  const withImages = (req, items) => imgRewriter(req)(items);
+
+  // The top of Films, Series or Kids: shelves, genres and collections.
+  add('GET', '/api/library/home', async (req, url) => {
+    requireTv(req, url);
+    const h = await library.home(sectionParam(url));
+    return { ...h, collections: withImages(req, h.collections), shelves: h.shelves.map((s) => ({ ...s, items: withImages(req, s.items) })) };
+  });
+
+  //   /api/library/browse?section=…|category=ID & kind, genre, decade, collection, shelf, sort, offset, limit
+  add('GET', '/api/library/browse', (req, url) => {
+    requireTv(req, url);
+    const p = (k) => url.searchParams.get(k) || '';
+    const r = library.browse({
+      section: p('category') ? '' : sectionParam(url),
+      category: p('category'),
+      kind: mediaKind(p('kind')),
+      genre: Number(p('genre')) || 0,
+      decade: Number(p('decade')) || 0,
+      collection: Number(p('collection')) || 0,
+      shelf: p('shelf'),
+      sort: p('sort'),
+      offset: Math.max(0, Number(p('offset')) || 0),
+      limit: clamp(Number(p('limit')) || 60, 1, 200)
+    });
+    return { ...r, items: withImages(req, r.items) };
+  });
+
+  // For the detail page: { versions:[{ id, title, category }], kids, items:[…] }
+  add('GET', '/api/library/more', async (req, url) => {
+    requireTv(req, url);
+    const r = await library.more(mediaKind(url.searchParams.get('kind')) || 'vod', url.searchParams.get('id'));
+    return { ...r, items: withImages(req, r.items) };
+  });
+
+  // Something at random. not = ids already suggested.
+  add('GET', '/api/library/random', (req, url) => {
+    requireTv(req, url);
+    const item = library.random(sectionParam(url), {
+      kind: mediaKind(url.searchParams.get('kind')),
+      genre: Number(url.searchParams.get('genre')) || 0,
+      not: (url.searchParams.get('not') || '').split(',').filter(Boolean).slice(0, 200)
+    });
+    return { item: item ? withImages(req, item) : null };
+  });
+
+  // Move a category to or from the Kids section: { kind: 'vod'|'series', id, kids }
+  add('POST', '/api/tv/categories/kids', async (req, url) => {
+    requireTv(req, url);
+    const { kind, id, kids } = await readBody(req);
+    if (!mediaKind(kind) || !catalog.idx[kind].cats.has(id)) throw new HttpError(400, 'errors.badKind');
+    store.curation(kind).kids[id] = !!kids;
+    store.changed('curation');
+    return { rev: store.rev };
   });
 
   // Wallpapers: the collections, a random selection from the chosen ones, and the aerial films for the screensaver.
@@ -444,6 +521,7 @@ export function createApi({ store, catalog, epg, media, images, tmdb, sse, strea
       node: process.version,
       sharp: hasSharp(),
       tmdb: tmdb.enabled,
+      library: tmdb.enabled ? library.status() : null,
       dataDir,
       urls: lanUrls(),
       counts: catalog.counts(),
@@ -463,7 +541,7 @@ export function createApi({ store, catalog, epg, media, images, tmdb, sse, strea
   // and Continue watching. The catalogue and the images are cache and are fetched again.
   add('GET', '/api/admin/backup', (req, url) => {
     requireAdmin(req, url);
-    return { kind: 'g3hub-backup', version: 1, hub: VERSION, exportedAt: Date.now(), config: store.data, progress: store.progress };
+    return { kind: 'g3hub-backup', version: 1, hub: VERSION, exportedAt: Date.now(), config: store.data, progress: store.progress, watched: store.watched };
   });
 
   add('POST', '/api/admin/restore', async (req, url) => {
@@ -476,7 +554,7 @@ export function createApi({ store, catalog, epg, media, images, tmdb, sse, strea
     const conn = (p) => JSON.stringify([p.type, p.server, p.username, p.password, p.m3uUrl, p.format, p.enabled]);
     const before = new Map(store.playlists.map((p) => [p.id, conn(p)]));
     const config = { ...b.config, settings: { ...(b.config.settings || {}), adminToken: store.settings.adminToken, tvToken: store.settings.tvToken } };
-    store.replace(config, b.progress);
+    store.replace(config, b.progress, b.watched);
     // The catalogues: removed playlists are forgotten, new or changed ones are fetched again now.
     const now = new Set(store.playlists.map((p) => p.id));
     for (const id of before.keys()) if (!now.has(id)) await catalog.forget(id);
@@ -558,6 +636,8 @@ export function createApi({ store, catalog, epg, media, images, tmdb, sse, strea
     const exists = (id) => typeof id === 'string' && catalog.idx[kind].cats.has(id);
     if (Array.isArray(body.order)) cur.order = [...new Set(body.order.filter(exists))];
     if (Array.isArray(body.visible)) cur.visible = [...new Set(body.visible.filter(exists))];
+    // { <category id>: true|false }: belongs to the Kids section or not.
+    if (body.kids && typeof body.kids === 'object') for (const [id, on] of Object.entries(body.kids)) if (exists(id)) cur.kids[id] = !!on;
     store.changed('curation');
     return { ok: true, rev: store.rev };
   });

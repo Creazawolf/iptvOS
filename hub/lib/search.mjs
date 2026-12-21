@@ -1,9 +1,17 @@
 // Search in channels, films and series. Insensitive to diacritics (ö = o), matches
-// word starts. Ranking: exact > start > all words match a word start > substring.
+// word starts. Spaces do not matter: "svt1" finds "SVT 1" and "sky sports f1" finds "SkySports F1".
+// Ranking: exact > start > all words match a word start > the same without spaces > substring.
 // A linear pass over ~50,000 prepared strings takes a few milliseconds.
 import { norm } from './util.mjs';
 
-function score(e, q, words) {
+// The query with an optional space between every character, from a word start. Null for one or two characters
+// (would match almost anything).
+function loose(q) {
+  const chars = q.replace(/ /g, '');
+  return chars.length < 3 ? null : new RegExp('(^| )' + chars.split('').join(' ?'));
+}
+
+function score(e, q, words, re) {
   const n = e.n;
   const n2 = e.n2;
   if (n === q || n2 === q) return 100;
@@ -17,14 +25,19 @@ function score(e, q, words) {
     }
   }
   if (all) return 60;
+  if (re) {
+    const m = re.exec(n) || (n2 ? re.exec(n2) : null);
+    if (m) return m.index === 0 ? 58 : 50;
+  }
   if (n.indexOf(q) >= 0) return 40;
   return 0;
 }
 
 function rank(list, q, words, limit, bonus) {
   const hits = [];
+  const re = loose(q);
   for (const e of list) {
-    let s = score(e, q, words);
+    let s = score(e, q, words, re);
     if (!s) continue;
     if (bonus) s += bonus(e);
     // Shorter names first on equal scores ("SVT1" before "SVT1 HD BACKUP").

@@ -60,16 +60,18 @@
     return false;
   }
 
+  // items: { label, detail, danger, selected, action }. grid: several columns (long lists).
   function menu(opts) {
     const items = opts.items.filter(Boolean);
+    const start = Math.max(0, items.findIndex((it) => it.selected));
     const html =
-      '<div class="sheet' + (opts.stacked ? ' sheet-stacked' : '') + '">' +
+      '<div class="sheet' + (opts.stacked ? ' sheet-stacked' : '') + (opts.grid ? ' sheet-grid' : '') + '">' +
       (opts.title ? '<p class="sheet-title">' + esc(opts.title) + '</p>' : '') +
       (opts.subtitle ? '<p class="sheet-sub">' + esc(opts.subtitle) + '</p>' : '') +
       '<div class="sheet-items">' +
       items.map((it, i) =>
-        '<button class="btn btn-wide' + (it.danger ? ' is-danger' : '') + '" data-focusable data-i="' + i + '"' +
-        (i === 0 ? ' data-autofocus' : '') + '>' + esc(it.label) +
+        '<button class="btn btn-wide' + (it.danger ? ' is-danger' : '') + (it.selected ? ' is-selected' : '') + '" data-focusable data-i="' + i + '"' +
+        (i === start ? ' data-autofocus' : '') + '>' + esc(it.label) +
         (it.detail ? '<span class="btn-detail">' + esc(it.detail) + '</span>' : '') + '</button>'
       ).join('') +
       '</div></div>';

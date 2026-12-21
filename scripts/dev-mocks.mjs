@@ -960,6 +960,75 @@ const svg = (res, body) => {
   res.end(body);
 };
 
+// --- TMDB for the demo provider (hub/lib/library.mjs, started with --demo-tmdb <dev server>/__tmdb) -----------
+// Answers with the demo provider's own titles, so that genres, lists, collections and age limits can be tried
+// without a key and without the internet.
+
+const TMDB_GENRES = { Action: 28, Drama: 18, Thriller: 53, Komedi: 35, 'Sci-Fi': 878, Skräck: 27, Romantik: 10749, Kriminal: 80, Äventyr: 12, Familj: 10751, Dokumentär: 99, Animerat: 16 };
+const isKidsDemo = (x, tv) => /Barn|Familj|KIDS/.test((tv ? SERIES_CATEGORIES : VOD_CATEGORIES)[Number(x.cat) - 1]);
+
+function tmdbItem(x, tv, full) {
+  const kids = isKidsDemo(x, tv);
+  const genres = x.genre.split(', ').map((g) => TMDB_GENRES[g]).filter(Boolean);
+  if (kids && !genres.includes(10751)) genres.push(10751);
+  const o = {
+    id: Number(x.tmdb) || x.id,
+    overview: x.plot,
+    popularity: ((x.id * 7919) % 1000) / 10,
+    vote_count: (x.id * 104729) % 4000,
+    vote_average: x.rating,
+    poster_path: null,
+    backdrop_path: null
+  };
+  if (tv) Object.assign(o, { name: x.title, original_name: x.title, first_air_date: `${x.year}-03-14` });
+  else Object.assign(o, { title: x.title, original_title: x.title, release_date: `${x.year}-09-01` });
+  if (!full) return { ...o, genre_ids: genres };
+  o.genres = genres.map((id) => ({ id, name: String(id) }));
+  const age = kids ? '7' : '15';
+  if (tv) o.content_ratings = { results: [{ iso_3166_1: 'SE', rating: age }] };
+  else {
+    o.release_dates = { results: [{ iso_3166_1: 'SE', release_dates: [{ certification: age }] }] };
+    // "Midnattssol", "Midnattssol 2" … belong together.
+    const base = x.title.replace(/ \d+$/, '');
+    if (buildMedia().movies.filter((m) => m.title.replace(/ \d+$/, '') === base).length > 1) {
+      o.belongs_to_collection = { id: 900000 + base.length * 1000 + base.charCodeAt(0) * 7 + base.charCodeAt(base.length - 1), name: base + ' - samling', poster_path: null, backdrop_path: null };
+    }
+  }
+  return o;
+}
+
+export function handleTmdb(req, res, url) {
+  const m = /^\/__tmdb(\/.*)$/.exec(url.pathname);
+  if (!m) return false;
+  const path = m[1];
+  const q = url.searchParams;
+  const M = buildMedia();
+  const send = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body)); return true; };
+  const page = (list, tv) => {
+    const n = Number(q.get('page')) || 1;
+    return send(200, { page: n, total_pages: Math.max(1, Math.ceil(list.length / 20)), results: list.slice((n - 1) * 20, n * 20).map((x) => tmdbItem(x, tv)) });
+  };
+  const tv = /\/tv(\/|$)/.test(path);
+  const all = tv ? M.series : M.movies;
+  const pop = (list) => list.slice().sort((a, b) => ((b.id * 7919) % 1000) - ((a.id * 7919) % 1000));
+  if (path.startsWith('/search/')) {
+    const want = String(q.get('query') || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    return page(all.filter((x) => x.title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() === want), tv);
+  }
+  if (path.startsWith('/trending/')) return page(pop(all).slice(0, 160), tv);
+  if (path.startsWith('/discover/')) {
+    if (q.get('with_keywords')) return page(M.movies.filter((x) => /Snö|vinter|Frozen|Northern/i.test(x.title)), false);
+    return page(pop(all.filter((x) => isKidsDemo(x, tv))), tv);
+  }
+  const one = /^\/(movie|tv)\/(\d+)(\/recommendations)?$/.exec(path);
+  if (one) {
+    const x = all.find((y) => String(Number(y.tmdb) || y.id) === one[2]);
+    if (!x) return send(404, { status_code: 34 });
+    return one[3] ? page(all.filter((y) => y.cat === x.cat && y !== x).slice(0, 15), tv) : send(200, tmdbItem(x, tv, true));
+  }
+  return send(404, { status_code: 34 });
+}
+
 export async function handle(req, res, url) {
   let m = /^\/__mock\/logo\/(\d+)\.svg$/.exec(url.pathname);
   if (m) {

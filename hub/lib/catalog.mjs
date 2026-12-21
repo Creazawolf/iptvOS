@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { hubLang, msg, msgOf, text, tr } from './i18n.mjs';
 import { liveUrl, m3uCatalog, xtreamCatalog } from './providers.mjs';
 import { KINDS } from './store.mjs';
-import { log, norm, stripPrefix, warn, writeAtomic } from './util.mjs';
+import { isKidsName, log, norm, stripPrefix, warn, writeAtomic } from './util.mjs';
 
 const CAT_TAG = { live: 'c', vod: 'v', series: 's' };
 
@@ -43,6 +43,8 @@ export class Catalog {
     this.timer = null;
     // Increases on every rebuild and curation change – caches that depend on the curation are keyed on it.
     this.gen = 0;
+    // The same for what the media library depends on (not when a channel is favourited).
+    this.mediaGen = 0;
   }
 
   onRebuild(fn) {
@@ -259,9 +261,10 @@ export class Catalog {
   }
 
   // Order, visibility and favourites – without rebuilding the search index (takes ~1 s with 100,000 entries).
-  applyCuration(idx = this.idx, notify = true) {
+  applyCuration(idx = this.idx, notify = true, media = true) {
     if (!idx) return;
     this.gen++;
+    if (media) this.mediaGen++;
     for (const kind of KINDS) {
       const k = idx[kind];
       const cur = this.store.curation(kind);
@@ -339,9 +342,26 @@ export class Catalog {
       if (!c) continue;
       const visible = k.visible.has(id);
       if (!all && !visible) continue;
-      out.push(all ? { ...c, visible } : { id: c.id, name: c.name, count: c.count });
+      const o = all ? { ...c, visible } : { id: c.id, name: c.name, count: c.count };
+      if (kind !== 'live') o.kids = this.isKids(kind, id);
+      out.push(o);
     }
     return out;
+  }
+
+  // In the hub's language, going by the name ("SE | …", "NORDIC …").
+  isLocalCategory(kind, id) {
+    const c = this.idx[kind].cats.get(id);
+    return !!c && localCats().test(c.name);
+  }
+
+  // Films and series: does the category belong to the Kids section? Your own choice first, otherwise the name.
+  isKids(kind, id) {
+    if (kind === 'live') return false;
+    const own = this.store.curation(kind).kids[id];
+    if (own != null) return !!own;
+    const c = this.idx[kind].cats.get(id);
+    return !!c && isKidsName(c.name);
   }
 
   isVisibleCategory(kind, id) {

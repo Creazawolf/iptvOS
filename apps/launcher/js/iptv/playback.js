@@ -494,7 +494,7 @@
         if (e) {
           chain = () => ({
             id: e.id, kind: 'episode', url: e.url, title: e.title, seriesId: full.id || m.seriesId, seriesTitle: full.title || m.seriesTitle,
-            season: e.season, episode: e.episode, poster: full.poster, backdrop: full.backdrop, still: e.still, duration: e.duration, plot: e.plot || ''
+            season: e.season, episode: e.episode, poster: full.poster, backdrop: full.backdrop, still: e.still, duration: e.duration, plot: e.plot || '', kids: m.kids
           });
         }
       }, () => {});

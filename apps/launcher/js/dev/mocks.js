@@ -46,7 +46,7 @@
     root: rooted(),
     elevated: rooted(),
     node: 'v20 (webbläsare)',
-    version: '3.4.0',
+    version: '3.5.0',
     autostart: { installed: rooted(), running: rooted(), launch: !ss.getItem('mock:nolaunch') }
   });
 

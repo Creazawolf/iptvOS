@@ -71,6 +71,8 @@ Hubben behöver en liten dator som alltid är på i nätverket, med Node.js 18 e
 | Hemskärm, appar, ingångar, inställningar, bakgrunder, vila | ✓ | ✓ |
 | Live-TV, tablå, catch-up, påminnelser | ✓ | ✓ |
 | Filmer och serier, "Fortsätt titta", sök | ✓ | ✓ |
+| Barn: en egen flik med barnens filmer och serier | ✓ (efter kategori) | ✓ (efter kategori, plus åldersgränser från TMDB) |
+| Populärt just nu, genrer, filmserier, "Mer som den här", "Överraska mig" | – | ✓ (med en gratis TMDB-nyckel) |
 | Typ av leverantör | Xtream Codes | Xtream Codes och M3U, flera spellistor |
 | Välja kategorier och favoriter | På TV:n | På TV:n och i webbadmin, gemensamt för alla TV-apparater |
 | Mycket stora spellistor (20 000+ kanaler) | TV:n hämtar och sorterar allt | Hubben cachar, TV:n hämtar bara det du visar |
@@ -140,12 +142,14 @@ Avinstallera sedan appen på TV:n eller med webOS Dev Manager.
 
 ## TV-appen
 
-- **Inget byts av sig självt.** På flikraden (Live · Tablå · Filmer · Serier · Sök) flyttar ◀ ▶ bara markören; OK eller ▼ öppnar fliken. I kanallistan bläddrar du fritt: OK spelar kanalen i rutan och OK en gång till ger helskärm. Vill du ha det som förr ändrar du det under kugghjulet › Navigering.
+- **Inget byts av sig självt.** På flikraden (Live · Tablå · Filmer · Serier · Barn · Sök) flyttar ◀ ▶ bara markören; OK eller ▼ öppnar fliken. I kanallistan bläddrar du fritt: OK spelar kanalen i rutan och OK en gång till ger helskärm. Vill du ha det som förr ändrar du det under kugghjulet › Navigering.
 - **Kugghjulet** sist i flikraden öppnar TV-appens inställningar: källa, navigering, live-TV, filmer och serier, ljud och undertexter, påminnelser och rensning.
 - **Live** med kanallista, tablå och helskärm. Håller du in ▲▼ startas bara kanalen du stannar på. Kanalnummer byter direkt när numret är entydigt.
 - **Catch-up:** på kanaler där leverantören sparar sändningar visas passerade program med ↺ i tablån. OK spelar dem, och *Se från början* finns för pågående program (håll in OK).
 - **Påminnelser:** OK på ett kommande program i tablån eller i sökträffarna. En minut innan visas en ruta på TV:n, även om du tittar på något annat. *Titta nu* byter kanal.
-- **Sök** hittar kanaler, filmer, serier och program i tablån.
+- **Sök** hittar kanaler, filmer, serier och program i tablån. Mellanslag spelar ingen roll: `svt1` hittar "SVT 1".
+- **Hitta något att titta på:** med hubben börjar Filmer, Serier och Barn med det som är populärt just nu, genrer, nyligen tillagt och titlar med högt betyg. I december finns julfilmer också. Leverantörens egna kategorier ligger kvar under, oförändrade. *Visa alla* öppnar ett rutnät som du kan sortera och filtrera på genre och år. *Överraska mig* väljer något du inte har sett. På en titels sida finns mer som liknar den, och andra versioner (4K, svenskt tal) om leverantören har dem.
+- **Barn** samlar filmerna och serierna från barnkategorierna, och de titlarna visas inte under Filmer och Serier. Kategorierna känns igen på namnet. Hamnar en fel håller du in OK på en titel i den och väljer *Flytta kategorin till Barn* (eller från). Du kan också märka kategorier i webbadmin. Det är en egen flik, inget lås: de andra flikarna går fortfarande att öppna.
 - **Filmer och serier** fortsätter där du slutade och spelar nästa avsnitt. TV:n spelar filerna med sin egen avkodare, så 4K, HDR10, HLG, Dolby Vision, Dolby Atmos och DTS fungerar när filen har det. Ljudspår och undertexter väljs med grön knapp, där du också ändrar textens storlek, höjd, bakgrund och synk.
 - **Tillbaka** från något du startat på hemskärmen går till TV-appen. Tillbaka en gång till går till hemskärmen.
 

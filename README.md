@@ -85,6 +85,8 @@ For the hub you need a small always-on machine on your network with Node.js 18 o
 | Home screen, apps, inputs, settings, wallpapers, screensaver | ✓ | ✓ |
 | Live TV, guide, catch-up, reminders | ✓ | ✓ |
 | Movies and series, "Continue watching", search | ✓ | ✓ |
+| Kids: a tab of its own with children's movies and series | ✓ (by category) | ✓ (by category, plus age limits from TMDB) |
+| Popular right now, genres, movie collections, "More like this", "Surprise me" | – | ✓ (with a free TMDB key) |
 | Provider types | Xtream Codes | Xtream Codes and M3U, several playlists |
 | Choosing categories and favourites | On the TV | On the TV and in a web admin, shared by all TVs |
 | Very large playlists (20,000+ channels) | The TV downloads and sorts everything | The hub caches; the TV loads only what you show |
@@ -154,12 +156,14 @@ Then uninstall the app from the TV or with webOS Dev Manager.
 
 ## The TV app
 
-- **Nothing changes by itself.** On the tab row (Live · Guide · Movies · Series · Search), ◀ ▶ only moves the cursor; OK or ▼ opens the tab. In the channel list you browse freely: OK plays the channel in the preview, OK again goes full screen. You can change this under the gear › Navigation.
+- **Nothing changes by itself.** On the tab row (Live · Guide · Movies · Series · Kids · Search), ◀ ▶ only moves the cursor; OK or ▼ opens the tab. In the channel list you browse freely: OK plays the channel in the preview, OK again goes full screen. You can change this under the gear › Navigation.
 - **The gear** at the end of the tab row opens the TV app's settings: source, navigation, live TV, movies and series, audio and subtitles, reminders and clean-up.
 - **Live** with channel list, guide and full screen. Holding ▲▼ only starts the channel you stop on. Channel numbers switch as soon as the number is unambiguous.
 - **Catch-up:** on channels where the provider keeps recordings, past programmes are marked with ↺ in the guide. OK plays them, and *Watch from the start* is available for programmes that are on now (hold OK).
 - **Reminders:** OK on an upcoming programme in the guide or in search results. A box appears on the TV a minute before, even if you're watching something else. *Watch now* switches channel.
-- **Search** finds channels, movies, series and programmes in the guide.
+- **Search** finds channels, movies, series and programmes in the guide. Spaces don't matter: `svt1` finds "SVT 1".
+- **Finding something to watch:** with the hub, Movies, Series and Kids start with what's popular right now, genres, recently added and highly rated titles. In December there are Christmas movies too. Your provider's categories follow below, unchanged. *Show all* opens a grid that you can sort and filter by genre and year. *Surprise me* picks something you haven't seen. A title's page shows more like it, and its other versions (4K, dubbed) if your provider has them.
+- **Kids** gathers the movies and series from the children's categories, and those titles are kept out of Movies and Series. The categories are recognised by name. If one ends up in the wrong place, hold OK on a title in it and choose *Move the category to Kids* (or out of it). You can also mark categories in the web admin. It is a tab of its own, not a lock: the other tabs can still be opened.
 - **Movies and series** continue where you left off and play the next episode. The TV plays the files with its own decoder, so 4K, HDR10, HLG, Dolby Vision, Dolby Atmos and DTS work when the file has them. Audio tracks and subtitles are chosen with the green button, where you can also change subtitle size, position, background and sync.
 - **Back** from something you started on the home screen goes to the TV app. Back again goes to the home screen.
 

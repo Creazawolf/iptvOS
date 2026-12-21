@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // G3 Hub – the IPTV brain for the launcher. Runs in an LXC on Proxmox (or anywhere with Node ≥ 18).
 //
-//   node hub/server.mjs [--port 8787] [--data <directory>] [--seed-demo <xtream-base-url>] [--demo-wallpapers <dev-server-address>]
+//   node hub/server.mjs [--port 8787] [--data <directory>] [--seed-demo <xtream-base-url>] [--demo-wallpapers <dev-server-address>] [--demo-tmdb <address>]
 //
 // Web admin: http://<hub>:8787/   API: see docs/ARCHITECTURE.md §1
 import { createServer, request as httpRequest } from 'node:http';
@@ -13,6 +13,7 @@ import { Epg } from './lib/epg.mjs';
 import { CORS, sendError, sendJson, serveStatic } from './lib/http.mjs';
 import { langOf, setHubLanguage, tr } from './lib/i18n.mjs';
 import { Images } from './lib/images.mjs';
+import { Library } from './lib/library.mjs';
 import { Media } from './lib/media.mjs';
 import { Sse } from './lib/sse.mjs';
 import { Streams } from './lib/stream.mjs';
@@ -58,7 +59,9 @@ onGatePause(() => {
 
 const sse = new Sse();
 const catalog = new Catalog(store, dataDir);
-const tmdb = new Tmdb(store, dataDir);
+// --demo-tmdb: the demo provider's TMDB (development and tests – no key, no internet).
+const tmdb = new Tmdb(store, dataDir, { base: typeof args['demo-tmdb'] === 'string' ? args['demo-tmdb'] : '' });
+const library = new Library(store, catalog, tmdb, dataDir);
 const epg = new Epg(store, catalog, dataDir);
 const media = new Media(store, catalog, tmdb, sse, dataDir);
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
@@ -77,12 +80,12 @@ const aerialProxy = new AerialProxy(demoWp ? (opts, cb) => {
   const dev = new URL(demoWp);
   return httpRequest({ host: dev.hostname, port: dev.port, path: '/__mock/vod/1.mp4', method: opts.method, headers: opts.headers, agent: false }, cb);
 } : null);
-const api = createApi({ store, catalog, epg, media, images, tmdb, sse, streams, wallpapers, aerialProxy, dataDir, port, imgPort: () => imgPort });
+const api = createApi({ store, catalog, epg, media, images, tmdb, library, sse, streams, wallpapers, aerialProxy, dataDir, port, imgPort: () => imgPort });
 
 // Curation/favourites/playlists changed → rebuild the index and tell the TV.
 store.onChange((reason, rev) => {
   // Curation and favourites: only order/visibility is recalculated (fast). Playlists: the whole index.
-  if (reason === 'curation' || reason === 'favorites') catalog.applyCuration();
+  if (reason === 'curation' || reason === 'favorites') catalog.applyCuration(undefined, true, reason === 'curation');
   else if (reason === 'playlists') catalog.rebuild();
   if (reason === 'playlists') {
     providerHosts();
@@ -101,6 +104,9 @@ catalog.onRebuild((what) => {
 });
 
 await catalog.init();
+// Details from TMDB are looked up a moment after start and then once an hour (new titles, today's lists).
+setTimeout(() => library.start(), tmdb.base ? 1e3 : 20e3).unref();
+setInterval(() => library.start(), 3600e3).unref();
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -176,7 +182,7 @@ async function shutdown() {
   if (imgServer) imgServer.close();
   store.runtime.gates = gatePauses();
   store.saveRuntime();
-  await Promise.all([store.flush(), tmdb.flush()]);
+  await Promise.all([store.flush(), tmdb.flush(), library.flush()]);
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

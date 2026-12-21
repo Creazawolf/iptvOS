@@ -636,6 +636,9 @@
     let tab = 'visible';
     let multi = false;
 
+    // Movies and series: does the category belong under Kids on the TV?
+    const kidsChip = (c) => (kind === 'live' ? '' : `<button class="filter-chip ${c.kids ? 'is-on' : ''}" data-kids="${esc(c.id)}" aria-pressed="${!!c.kids}" title="${tr('categories.kidsHint')}">${tr('categories.kids')}</button>`);
+
     async function load() {
       items = (await api(`/api/admin/categories?kind=${kind}`)).items;
       byId = new Map(items.map((c) => [c.id, c]));
@@ -711,7 +714,7 @@
         <div class="row" data-id="${esc(c.id)}">
           <button class="icon-btn drag-handle" title="${tr('common.dragToMove')}" aria-label="${tr('common.move')}">${ico('grip')}</button>
           <div class="main-col">${kind === 'live' ? `<a class="title" href="#/kanaler?cat=${encodeURIComponent(c.id)}">${catName(c.name)}</a>` : `<div class="title">${catName(c.name)}</div>`}
-            <div class="sub">${T.count(c.count)}${multi ? ' · ' + esc(c.playlistName) : ''}</div></div>
+            <div class="sub">${T.count(c.count)}${c.kids ? ' · ' + tr('categories.kids') : ''}${multi ? ' · ' + esc(c.playlistName) : ''}</div></div>
           <button class="icon-btn hide-phone" data-move="-1" ${i === 0 ? 'disabled' : ''} title="${tr('common.up')}">${ico('up')}</button>
           <button class="icon-btn hide-phone" data-move="1" ${i === list.length - 1 ? 'disabled' : ''} title="${tr('common.down')}">${ico('down')}</button>
           <button class="icon-btn danger" data-hide title="${tr('common.hide')}">${ico('eyeOff')}</button>
@@ -736,6 +739,7 @@
         <div class="row ${visible.has(c.id) ? '' : 'is-off'}" data-cat="${esc(c.id)}">
           <div class="main-col"><div class="title">${catName(c.name)}</div><div class="sub">${T.count(c.count)}${multi ? ' · ' + esc(c.playlistName) : ''}</div></div>
           ${kind === 'live' ? `<a class="icon-btn" href="#/kanaler?cat=${encodeURIComponent(c.id)}" title="${tr('categories.showChannels')}">${ico('chevron')}</a>` : ''}
+          ${kidsChip(c)}
           <button class="switch ${visible.has(c.id) ? 'is-on' : ''}" data-toggle aria-label="${tr('categories.showOnTv')}"></button>
         </div>`).join('') + (list.length > max ? `<div class="list-more muted">${tr('categories.more', { n: nf(list.length - max) })}</div>` : '')
         : `<div class="empty-state"><h3>${tr('common.noResults')}</h3><p>${tr('categories.tryOtherFilter')}</p></div>`;
@@ -761,6 +765,20 @@
         prefix = prefix === pf.dataset.prefix ? null : pf.dataset.prefix;
         drawPrefixes();
         drawAll();
+        return;
+      }
+      const kd = e.target.closest('[data-kids]');
+      if (kd) {
+        const c = byId.get(kd.dataset.kids);
+        c.kids = !c.kids;
+        drawVisible();
+        drawAll();
+        api(`/api/admin/categories?kind=${kind}`, { method: 'PUT', body: { kids: { [c.id]: c.kids } } }).catch((err) => {
+          c.kids = !c.kids;
+          drawVisible();
+          drawAll();
+          toast(err.message, true);
+        });
         return;
       }
       const tg = e.target.closest('[data-toggle]');
@@ -1090,7 +1108,7 @@
         <div class="setting"><div class="main-col"><div class="title">${tr('settings.backup')}</div><div class="sub">${tr('settings.backupHint')}</div></div>
           <div class="actions"><button class="btn small" data-a="backup">${ico('copy')} ${tr('settings.download')}</button><button class="btn small" data-a="restore">${tr('settings.restoreButton')}</button></div>
           <input type="file" accept="application/json,.json" data-file="restore" hidden></div>
-        <div class="setting"><div class="main-col"><div class="title">${tr('settings.about')}</div><div class="sub">${tr('settings.aboutLine', { version: esc(st && st.version), node: esc(st && st.node) })} · ${st && st.sharp ? tr('settings.sharpInstalled') : tr('settings.noSharp')}${st && st.tmdb ? ' · ' + tr('settings.tmdbOn') : ''}<br><span class="mono">${esc(st && st.dataDir)}</span></div></div></div>
+        <div class="setting"><div class="main-col"><div class="title">${tr('settings.about')}</div><div class="sub">${tr('settings.aboutLine', { version: esc(st && st.version), node: esc(st && st.node) })} · ${st && st.sharp ? tr('settings.sharpInstalled') : tr('settings.noSharp')}${st && st.tmdb ? ' · ' + tr('settings.tmdbOn') : ''}${st && st.library ? ' · ' + tr('settings.libraryKnown', { known: nf(st.library.known), total: nf(st.library.titles) }) : ''}<br><span class="mono">${esc(st && st.dataDir)}</span></div></div></div>
       </div>
     </div>`;
 
