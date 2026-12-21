@@ -787,7 +787,7 @@
         title: (D.full || cur).title,
         subtitle: tr('media.versionsHint'),
         stacked: true,
-        items: D.more.versions.slice(0, 7).map((v) => ({
+        items: D.more.versions.map((v) => ({
           label: v.category || v.title,
           detail: (String(v.id) === String(cur.id) ? tr('media.versionCurrent') + ' · ' : '') + v.title,
           selected: String(v.id) === String(cur.id),

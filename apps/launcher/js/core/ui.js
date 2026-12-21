@@ -64,17 +64,19 @@
   function menu(opts) {
     const items = opts.items.filter(Boolean);
     const start = Math.max(0, items.findIndex((it) => it.selected));
+    const long = !opts.grid && items.length > 7;
     const html =
       '<div class="sheet' + (opts.stacked ? ' sheet-stacked' : '') + (opts.grid ? ' sheet-grid' : '') + '">' +
       (opts.title ? '<p class="sheet-title">' + esc(opts.title) + '</p>' : '') +
       (opts.subtitle ? '<p class="sheet-sub">' + esc(opts.subtitle) + '</p>' : '') +
-      '<div class="sheet-items">' +
+      // More choices than fit on the screen: the list scrolls.
+      (long ? '<div class="sheet-viewport" data-vscroll-viewport><div class="sheet-items" data-vscroll-track data-scroll-edge="110">' : '<div class="sheet-items">') +
       items.map((it, i) =>
         '<button class="btn btn-wide' + (it.danger ? ' is-danger' : '') + (it.selected ? ' is-selected' : '') + '" data-focusable data-i="' + i + '"' +
         (i === start ? ' data-autofocus' : '') + '>' + esc(it.label) +
         (it.detail ? '<span class="btn-detail">' + esc(it.detail) + '</span>' : '') + '</button>'
       ).join('') +
-      '</div></div>';
+      (long ? '</div>' : '') + '</div></div>';
     const layer = openLayer(html, 'layer-sheet');
     layer.el.addEventListener('nav:activate', (e) => {
       const i = e.target.getAttribute('data-i');

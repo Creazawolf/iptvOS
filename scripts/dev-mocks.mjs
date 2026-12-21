@@ -320,6 +320,10 @@ function buildMedia() {
     }
   });
 
+  // One film that is in ten categories (more versions than fit on the screen at once), the dubbed one last.
+  const many = movies.find((m) => m.cat === '2' && !m.noPoster);
+  [17, 18, 3, 4, 5, 6, 7, 9, 1].forEach((cat) => movies.push({ ...many, id: id++, cat: String(cat) }));
+
   let sid = 7000;
   let eid = 2000000;
   SERIES_CATEGORIES.forEach((name, ci) => {

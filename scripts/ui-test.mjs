@@ -264,6 +264,31 @@ try {
     ok('Kids: its own shelves', await waitFor(() => ev(`document.querySelectorAll('${pane('kids')} .md-shelf .poster[data-id]').length > 5`), 8000));
     const cats = (tab) => ev(`[...document.querySelectorAll('${pane(tab)} .md-shelf .shelf-title')].map((e) => e.firstChild.textContent).join('|')`);
     ok('the children’s category is under Kids, not under Movies', /Barnfilmer/.test(await cats('kids')) && !/Barnfilmer/.test(await cats('movies')));
+    // A film in ten categories: the menu lists every version and scrolls to the one in focus.
+    const findMany = async () => ((await (await fetch(`http://localhost:${HUB}/api/library/browse?section=kids&kind=vod&limit=500`)).json()).items || []).find((x) => x.versions > 7);
+    let many = await findMany();
+    if (!many) { // the hub's saved catalogue is from an older demo
+      await fetch(`http://localhost:${HUB}/api/admin/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      await waitFor(async () => !!(many = await findMany()), 10000);
+    }
+    if (many) await ev(`IPTV.media.openDetail('vod', ${JSON.stringify(many)})`);
+    await waitFor(() => ev(`!!document.querySelector('[data-act=versions]')`), 6000);
+    await ev(`Nav.focus(document.querySelector('[data-act=versions]'), { force: true })`);
+    await press('enter', 500);
+    const inSheet = () => ev(`(() => { const v = document.querySelector('.sheet-viewport'); const c = Nav.current(); if (!v || !v.contains(c)) return false;
+      const a = v.getBoundingClientRect(); const b = c.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; })()`);
+    const seen = new Set();
+    let visible = true;
+    for (const key of ['down', 'up']) {
+      for (let i = 0; i < (many ? many.versions : 0); i++) {
+        seen.add(await ev('Nav.current().dataset.i'));
+        visible = (await inSheet()) && visible;
+        await press(key, 380);
+      }
+    }
+    ok('versions: all of them can be reached and seen', !!many && seen.size === many.versions && visible, seen.size + ' of ' + (many && many.versions));
+    await press('back', 500);
+    await press('back', 600);
   }
 
   // --- Continue watching from the home screen: Back stays in the TV app (the details page, then Movies)
